@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,35 +7,36 @@
  */
 package net.wurstclient.util;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.ActionResult;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.phys.BlockHitResult;
 import net.wurstclient.WurstClient;
-import net.wurstclient.settings.SwingHandSetting.SwingHand;
+import net.wurstclient.settings.InteractSwingSetting.InteractSwing;
 
 /**
  * A utility class to turn right-clicking a block into a simple one-liner,
  * without sacrificing anti-cheat resistance or customizability.
  *
  * <p>
- * Accurately replicates {@link MinecraftClient#doItemUse()} as of 25w02a
- * (1.21.5), while being much easier to read and adding convenient ways to
- * change parts of the behavior.
+ * Accurately replicates {@link Minecraft#startUseItem()} as of 26.3-snapshot-8
+ * while being much easier to read and adding convenient ways to change parts of
+ * the behavior.
  */
 public enum InteractionSimulator
 {
 	;
 	
-	private static final MinecraftClient MC = WurstClient.MC;
+	private static final Minecraft MC = WurstClient.MC;
 	
 	/**
-	 * @see #rightClickBlock(BlockHitResult, SwingHand)
+	 * @see #rightClickBlock(BlockHitResult, InteractSwing)
 	 */
 	public static void rightClickBlock(BlockHitResult hitResult)
 	{
-		rightClickBlock(hitResult, SwingHand.CLIENT);
+		rightClickBlock(hitResult, InteractSwing.CLIENT);
 	}
 	
 	/**
@@ -45,7 +46,8 @@ public enum InteractionSimulator
 	 * <p>
 	 * This method automatically decides which hand to use in order to match
 	 * vanilla behavior as closely as possible. If you need to force a specific
-	 * hand, use {@link #rightClickBlock(BlockHitResult, Hand, SwingHand)}
+	 * hand, use
+	 * {@link #rightClickBlock(BlockHitResult, InteractionHand, InteractSwing)}
 	 * instead.
 	 *
 	 * <p>
@@ -54,36 +56,38 @@ public enum InteractionSimulator
 	 * <ol>
 	 * <li>Face the block and ensure that there are no other blocks or entities
 	 * preventing line of sight.</li>
-	 * <li>Ensure that {@code MC.interactionManager.isBreakingBlock()} returns
+	 * <li>Ensure that {@code MC.gameMode.isDestroying()} returns
 	 * {@code false}.</li>
-	 * <li>Set the item use cooldown to 4 ticks. (Yes, even if subsequent checks
-	 * fail and the interaction doesn't happen.)</li>
-	 * <li>Ensure that {@code MC.player.isRiding()} returns {@code false}.</li>
+	 * <li>Set {@code MC.rightClickDelay} to 4 ticks. (Yes, even if subsequent
+	 * checks fail and the interaction doesn't happen.)</li>
+	 * <li>Ensure that {@code MC.player.isHandsBusy()} returns
+	 * {@code false}.</li>
 	 * </ol>
 	 */
 	public static void rightClickBlock(BlockHitResult hitResult,
-		SwingHand swing)
+		InteractSwing swing)
 	{
-		for(Hand hand : Hand.values())
+		for(InteractionHand hand : InteractionHand.values())
 		{
-			ItemStack stack = MC.player.getStackInHand(hand);
-			if(!stack.isItemEnabled(MC.world.getEnabledFeatures()))
+			ItemStack stack = MC.player.getItemInHand(hand);
+			if(!stack.isItemEnabled(MC.level.enabledFeatures()))
 				return;
 			
-			if(interactBlockAndSwing(hitResult, swing, hand, stack))
+			if(useItemOnAndSwing(hitResult, swing, hand, stack))
 				return;
 			
-			if(interactItemAndSwing(stack, swing, hand))
+			if(useItemAndSwing(stack, swing, hand))
 				return;
 		}
 	}
 	
 	/**
-	 * @see #rightClickBlock(BlockHitResult, Hand, SwingHand)
+	 * @see #rightClickBlock(BlockHitResult, InteractionHand, InteractSwing)
 	 */
-	public static void rightClickBlock(BlockHitResult hitResult, Hand hand)
+	public static void rightClickBlock(BlockHitResult hitResult,
+		InteractionHand hand)
 	{
-		rightClickBlock(hitResult, hand, SwingHand.CLIENT);
+		rightClickBlock(hitResult, hand, InteractSwing.CLIENT);
 	}
 	
 	/**
@@ -93,75 +97,76 @@ public enum InteractionSimulator
 	 * <p>
 	 * This method forces the specified hand to be used, which would not be
 	 * possible in vanilla. For a more realistic right-click simulation, use
-	 * {@link #rightClickBlock(BlockHitResult, SwingHand)} instead.
+	 * {@link #rightClickBlock(BlockHitResult, InteractSwing)} instead.
 	 */
-	public static void rightClickBlock(BlockHitResult hitResult, Hand hand,
-		SwingHand swing)
+	public static void rightClickBlock(BlockHitResult hitResult,
+		InteractionHand hand, InteractSwing swing)
 	{
-		ItemStack stack = MC.player.getStackInHand(hand);
-		if(interactBlockAndSwing(hitResult, swing, hand, stack))
+		ItemStack stack = MC.player.getItemInHand(hand);
+		if(useItemOnAndSwing(hitResult, swing, hand, stack))
 			return;
 		
-		interactItemAndSwing(stack, swing, hand);
+		useItemAndSwing(stack, swing, hand);
 	}
 	
 	/**
-	 * Calls {@code interactBlock()} and swings the hand if the game would
-	 * normally do that.
+	 * Calls {@code useItemOn()} and swings the hand if the game would normally
+	 * do that.
 	 *
 	 * @return {@code true} if this call should consume the click and prevent
 	 *         any further block/item interactions
 	 */
-	private static boolean interactBlockAndSwing(BlockHitResult hitResult,
-		SwingHand swing, Hand hand, ItemStack stack)
+	private static boolean useItemOnAndSwing(BlockHitResult hitResult,
+		InteractSwing swing, InteractionHand hand, ItemStack stack)
 	{
-		// save old stack size and call interactBlock()
+		// save animation and old stack size, then call useItemOn()
+		SwingAnimation swingAnimation = stack.getInteractAnimation();
 		int oldCount = stack.getCount();
-		ActionResult result =
-			MC.interactionManager.interactBlock(MC.player, hand, hitResult);
+		InteractionResult result =
+			MC.gameMode.useItemOn(MC.player, hand, hitResult);
 		
-		// swing hand and reset equip animation
-		if(result instanceof ActionResult.Success success
-			&& success.swingSource() == ActionResult.SwingSource.CLIENT)
+		// swing hand and notify the item-in-hand renderer
+		if(result instanceof InteractionResult.Success success
+			&& success.swingSource() == InteractionResult.SwingSource.PREDICTED)
 		{
-			swing.swing(hand);
+			swing.swing(hand, swingAnimation);
 			
 			if(!stack.isEmpty() && (stack.getCount() != oldCount
-				|| MC.player.isInCreativeMode()))
-				MC.gameRenderer.firstPersonRenderer.resetEquipProgress(hand);
+				|| MC.player.hasInfiniteMaterials()))
+				MC.player.itemUsed(hand);
 		}
 		
-		return result instanceof ActionResult.Success
-			|| result instanceof ActionResult.Fail;
+		return result instanceof InteractionResult.Success
+			|| result instanceof InteractionResult.Fail;
 	}
 	
 	/**
-	 * Calls {@code interactItem()} and swings the hand if the game would
-	 * normally do that.
+	 * Calls {@code useItem()} and swings the hand if the game would normally do
+	 * that.
 	 *
 	 * @return {@code true} if this call should consume the click and prevent
 	 *         any further block/item interactions
 	 */
-	private static boolean interactItemAndSwing(ItemStack stack,
-		SwingHand swing, Hand hand)
+	private static boolean useItemAndSwing(ItemStack stack, InteractSwing swing,
+		InteractionHand hand)
 	{
 		// pass if hand is empty
 		if(stack.isEmpty())
 			return false;
 		
-		// call interactItem()
-		ActionResult result =
-			MC.interactionManager.interactItem(MC.player, hand);
+		// save animation and call useItem()
+		SwingAnimation swingAnimation = stack.getInteractAnimation();
+		InteractionResult result = MC.gameMode.useItem(MC.player, hand);
 		
-		if(!(result instanceof ActionResult.Success success))
+		if(!(result instanceof InteractionResult.Success success))
 			return false;
 		
 		// swing hand
-		if(success.swingSource() == ActionResult.SwingSource.CLIENT)
-			swing.swing(hand);
+		if(success.swingSource() == InteractionResult.SwingSource.PREDICTED)
+			swing.swing(hand, swingAnimation);
 		
-		// reset equip animation
-		MC.gameRenderer.firstPersonRenderer.resetEquipProgress(hand);
+		// notify the item-in-hand renderer
+		MC.player.itemUsed(hand);
 		return true;
 	}
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,52 +7,38 @@
  */
 package net.wurstclient.settings.filters;
 
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.mob.AmbientEntity;
-import net.minecraft.entity.mob.Angerable;
-import net.minecraft.entity.mob.Monster;
-import net.minecraft.entity.mob.WaterCreatureEntity;
-import net.minecraft.entity.passive.AnimalEntity;
-import net.minecraft.entity.passive.PufferfishEntity;
-import net.minecraft.entity.passive.WaterAnimalEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
+import net.wurstclient.util.MobDisposition;
+import net.wurstclient.util.text.WText;
 
 public final class FilterPassiveSetting extends EntityFilterCheckbox
 {
-	private static final String EXCEPTIONS_TEXT = "\n\nThis filter does not"
-		+ " affect wolves, bees, polar bears, pufferfish, and villagers.";
-	
-	public FilterPassiveSetting(String description, boolean checked)
+	public FilterPassiveSetting(WText description, boolean checked)
 	{
-		super("Filter passive mobs", description + EXCEPTIONS_TEXT, checked);
+		super("Filter passive mobs", description, checked);
 	}
 	
 	@Override
-	public boolean test(Entity e)
+	protected boolean filtersOut(Entity e)
 	{
-		// never filter out hostile mobs (including hoglins)
-		if(e instanceof Monster)
-			return true;
-		
-		// never filter out neutral mobs (including pufferfish)
-		if(e instanceof Angerable || e instanceof PufferfishEntity)
-			return true;
-		
-		return !(e instanceof AnimalEntity || e instanceof AmbientEntity
-			|| e instanceof WaterCreatureEntity
-			|| e instanceof WaterAnimalEntity);
+		return e instanceof Mob mob
+			&& MobDisposition.of(mob) == MobDisposition.PASSIVE;
 	}
 	
 	public static FilterPassiveSetting genericCombat(boolean checked)
 	{
-		return new FilterPassiveSetting("Won't attack animals like pigs and"
-			+ " cows, ambient mobs like bats, and water mobs like fish, squid"
-			+ " and dolphins.", checked);
+		return new FilterPassiveSetting(
+			WText.translated(
+				"description.wurst.setting.generic.filter_passive_combat"),
+			checked);
 	}
 	
 	public static FilterPassiveSetting genericVision(boolean checked)
 	{
-		return new FilterPassiveSetting("Won't show animals like pigs and"
-			+ " cows, ambient mobs like bats, and water mobs like fish, squid"
-			+ " and dolphins.", checked);
+		return new FilterPassiveSetting(
+			WText.translated(
+				"description.wurst.setting.generic.filter_passive_vision"),
+			checked);
 	}
 }

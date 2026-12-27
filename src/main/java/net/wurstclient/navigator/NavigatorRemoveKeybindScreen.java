@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,19 +7,21 @@
  */
 package net.wurstclient.navigator;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Map.Entry;
 import java.util.TreeMap;
 
-import org.lwjgl.glfw.GLFW;
-
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
 import net.wurstclient.WurstClient;
 import net.wurstclient.clickgui.ClickGui;
 import net.wurstclient.keybinds.PossibleKeybind;
@@ -31,7 +33,7 @@ public class NavigatorRemoveKeybindScreen extends NavigatorScreen
 	private String hoveredKey = "";
 	private String selectedKey = "";
 	private String text = "Select the keybind you want to remove.";
-	private ButtonWidget removeButton;
+	private Button removeButton;
 	
 	public NavigatorRemoveKeybindScreen(
 		TreeMap<String, PossibleKeybind> existingKeybinds,
@@ -45,14 +47,15 @@ public class NavigatorRemoveKeybindScreen extends NavigatorScreen
 	protected void onResize()
 	{
 		removeButton =
-			ButtonWidget.builder(Text.literal("Remove"), b -> remove())
-				.dimensions(width / 2 - 151, height - 65, 149, 18).build();
+			Button.builder(Component.literal("Remove"), b -> remove())
+				.bounds(width / 2 - 151, height - 65, 149, 18).build();
 		removeButton.active = !selectedKey.isEmpty();
-		addDrawableChild(removeButton);
+		addRenderableWidget(removeButton);
 		
-		addDrawableChild(ButtonWidget
-			.builder(Text.literal("Cancel"), b -> client.setScreen(parent))
-			.dimensions(width / 2 + 2, height - 65, 149, 18).build());
+		addRenderableWidget(Button
+			.builder(Component.literal("Cancel"),
+				b -> minecraft.gui.setScreen(parent))
+			.bounds(width / 2 + 2, height - 65, 149, 18).build());
 	}
 	
 	private void remove()
@@ -85,24 +88,26 @@ public class NavigatorRemoveKeybindScreen extends NavigatorScreen
 		WurstClient.INSTANCE.getNavigator()
 			.addPreference(parent.getFeature().getName());
 		
-		client.setScreen(parent);
+		minecraft.gui.setScreen(parent);
 	}
 	
 	@Override
-	protected void onKeyPress(int keyCode, int scanCode, int int_3)
+	protected void onKeyPress(KeyEvent context)
 	{
-		if(keyCode == GLFW.GLFW_KEY_ESCAPE
-			|| keyCode == GLFW.GLFW_KEY_BACKSPACE)
-			client.setScreen(parent);
+		if(context.key() == InputConstants.KEY_ESCAPE
+			|| context.key() == InputConstants.KEY_BACKSPACE)
+			minecraft.gui.setScreen(parent);
 	}
 	
 	@Override
-	protected void onMouseClick(double x, double y, int button)
+	protected void onMouseClick(MouseButtonEvent context)
 	{
+		int button = context.button();
+		
 		// back button
-		if(button == GLFW.GLFW_MOUSE_BUTTON_4)
+		if(button == InputConstants.MOUSE_BUTTON_4)
 		{
-			WurstClient.MC.setScreen(parent);
+			WurstClient.MC.gui.setScreen(parent);
 			return;
 		}
 		
@@ -121,26 +126,25 @@ public class NavigatorRemoveKeybindScreen extends NavigatorScreen
 	}
 	
 	@Override
-	protected void onRender(DrawContext context, int mouseX, int mouseY,
-		float partialTicks)
+	protected void onRender(GuiGraphicsExtractor extractor, int mouseX,
+		int mouseY, float partialTicks)
 	{
 		ClickGui gui = WurstClient.INSTANCE.getGui();
-		TextRenderer tr = client.textRenderer;
+		Font tr = minecraft.font;
 		int txtColor = gui.getTxtColor();
 		
 		// title bar
-		context.drawCenteredTextWithShadow(tr, "Remove Keybind", middleX, 32,
-			txtColor);
+		extractor.centeredText(tr, "Remove Keybind", middleX, 32, txtColor);
 		
 		// background
 		int bgx1 = middleX - 154;
 		int bgx2 = middleX + 154;
 		int bgy1 = 60;
 		int bgy2 = height - 43;
-		boolean noButtons = Screens.getButtons(this).isEmpty();
+		boolean noButtons = Screens.getWidgets(this).isEmpty();
 		int bgy3 = bgy2 - (noButtons ? 0 : 24);
 		
-		context.enableScissor(bgx1, bgy1, bgx2, bgy3);
+		extractor.enableScissor(bgx1, bgy1, bgx2, bgy3);
 		
 		// possible keybinds
 		hoveredKey = "";
@@ -172,31 +176,29 @@ public class NavigatorRemoveKeybindScreen extends NavigatorScreen
 				buttonColor = 0x40404040;
 			
 			// button
-			drawBox(context, x1, y1, x2, y2, buttonColor);
+			drawBox(extractor, x1, y1, x2, y2, buttonColor);
 			
 			// text
-			context.state.goUpLayer();
-			context.drawTextWithShadow(tr, key.replace("key.keyboard.", "")
-				+ ": " + keybind.getDescription(), x1 + 1, y1 + 1, txtColor);
-			context.drawTextWithShadow(tr, keybind.getCommand(), x1 + 1,
-				y1 + 1 + tr.fontHeight, txtColor);
-			context.state.goDownLayer();
+			extractor.guiRenderState.up();
+			extractor.text(tr, key.replace("key.keyboard.", "") + ": "
+				+ keybind.getDescription(), x1 + 1, y1 + 1, txtColor);
+			extractor.text(tr, keybind.getCommand(), x1 + 1,
+				y1 + 1 + tr.lineHeight, txtColor);
 		}
 		
 		// text
 		int textY = bgy1 + scroll + 2;
-		context.state.goUpLayer();
+		extractor.guiRenderState.up();
 		for(String line : text.split("\n"))
 		{
-			context.drawTextWithShadow(tr, line, bgx1 + 2, textY, txtColor);
-			textY += tr.fontHeight;
+			extractor.text(tr, line, bgx1 + 2, textY, txtColor);
+			textY += tr.lineHeight;
 		}
-		context.state.goDownLayer();
 		
-		context.disableScissor();
+		extractor.disableScissor();
 		
 		// buttons below scissor box
-		for(ClickableWidget button : Screens.getButtons(this))
+		for(AbstractWidget button : Screens.getWidgets(this))
 		{
 			// positions
 			int x1 = button.getX();
@@ -215,14 +217,13 @@ public class NavigatorRemoveKeybindScreen extends NavigatorScreen
 				buttonColor = 0x40404040;
 			
 			// button
-			drawBox(context, x1, y1, x2, y2, buttonColor);
+			drawBox(extractor, x1, y1, x2, y2, buttonColor);
 			
 			// text
 			String buttonText = button.getMessage().getString();
-			context.state.goUpLayer();
-			context.drawCenteredTextWithShadow(tr, buttonText, (x1 + x2) / 2,
-				y1 + 5, txtColor);
-			context.state.goDownLayer();
+			extractor.guiRenderState.up();
+			extractor.centeredText(tr, buttonText, (x1 + x2) / 2, y1 + 5,
+				txtColor);
 		}
 	}
 	

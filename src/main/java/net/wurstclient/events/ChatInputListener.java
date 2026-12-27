@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -10,8 +10,8 @@ package net.wurstclient.events;
 import java.util.ArrayList;
 import java.util.List;
 
-import net.minecraft.client.gui.hud.ChatHudLine;
-import net.minecraft.text.Text;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
+import net.minecraft.network.chat.Component;
 import net.wurstclient.event.CancellableEvent;
 import net.wurstclient.event.Listener;
 
@@ -22,27 +22,27 @@ public interface ChatInputListener extends Listener
 	public static class ChatInputEvent
 		extends CancellableEvent<ChatInputListener>
 	{
-		private Text component;
-		private List<ChatHudLine.Visible> chatLines;
+		private Component component;
+		private List<GuiMessage.Line> chatLines;
 		
-		public ChatInputEvent(Text component,
-			List<ChatHudLine.Visible> visibleMessages)
+		public ChatInputEvent(Component component,
+			List<GuiMessage.Line> visibleMessages)
 		{
 			this.component = component;
 			chatLines = visibleMessages;
 		}
 		
-		public Text getComponent()
+		public Component getComponent()
 		{
 			return component;
 		}
 		
-		public void setComponent(Text component)
+		public void setComponent(Component component)
 		{
 			this.component = component;
 		}
 		
-		public List<ChatHudLine.Visible> getChatLines()
+		public List<GuiMessage.Line> getChatLines()
 		{
 			return chatLines;
 		}

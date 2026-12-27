@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,8 +7,8 @@
  */
 package net.wurstclient.hacks;
 
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.wurstclient.Category;
 import net.wurstclient.events.RightClickListener;
 import net.wurstclient.hack.Hack;
@@ -49,23 +49,20 @@ public final class ThrowHack extends Hack implements RightClickListener
 	@Override
 	public void onRightClick(RightClickEvent event)
 	{
-		if(MC.itemUseCooldown > 0)
+		if(MC.rightClickDelay > 0)
 			return;
 		
-		if(!MC.options.useKey.isPressed())
+		if(!MC.options.keyUse.isDown())
 			return;
 		
 		for(int i = 0; i < amount.getValueI(); i++)
 		{
-			if(MC.crosshairTarget.getType() == HitResult.Type.BLOCK)
-			{
-				BlockHitResult hitResult = (BlockHitResult)MC.crosshairTarget;
-				IMC.getInteractionManager().rightClickBlock(
-					hitResult.getBlockPos(), hitResult.getSide(),
-					hitResult.getPos());
-			}
+			if(MC.hitResult instanceof BlockHitResult hit
+				&& hit.getType() == HitResult.Type.BLOCK)
+				IMC.getGameMode().rightClickBlock(hit.getBlockPos(),
+					hit.getDirection(), hit.getLocation());
 			
-			IMC.getInteractionManager().rightClickItem();
+			IMC.getGameMode().rightClickItem();
 		}
 	}
 }

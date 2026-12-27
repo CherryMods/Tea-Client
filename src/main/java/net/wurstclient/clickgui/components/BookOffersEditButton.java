@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -27,7 +27,7 @@ public final class BookOffersEditButton extends AbstractListEditButton
 	@Override
 	protected void openScreen()
 	{
-		MC.setScreen(new EditBookOffersScreen(MC.currentScreen, setting));
+		MC.gui.setScreen(new EditBookOffersScreen(MC.gui.screen(), setting));
 	}
 	
 	@Override

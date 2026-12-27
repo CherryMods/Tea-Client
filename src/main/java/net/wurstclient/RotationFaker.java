@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,85 +7,84 @@
  */
 package net.wurstclient;
 
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.util.math.Vec3d;
-import net.wurstclient.events.PostMotionListener;
-import net.wurstclient.events.PreMotionListener;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.phys.Vec3;
 import net.wurstclient.util.Rotation;
 import net.wurstclient.util.RotationUtils;
 
 public final class RotationFaker
-	implements PreMotionListener, PostMotionListener
 {
-	private boolean fakeRotation;
+	private boolean shouldFakeRotation;
+	private boolean didFakeRotation;
 	private float serverYaw;
 	private float serverPitch;
 	private float realYaw;
 	private float realPitch;
 	
-	@Override
-	public void onPreMotion()
+	public void applyIfNeeded()
 	{
-		if(!fakeRotation)
+		if(!shouldFakeRotation || !WurstClient.INSTANCE.isEnabled())
 			return;
 		
-		ClientPlayerEntity player = WurstClient.MC.player;
-		realYaw = player.getYaw();
-		realPitch = player.getPitch();
-		player.setYaw(serverYaw);
-		player.setPitch(serverPitch);
+		LocalPlayer player = WurstClient.MC.player;
+		realYaw = player.getYRot();
+		realPitch = player.getXRot();
+		player.setYRot(serverYaw);
+		player.setXRot(serverPitch);
+		didFakeRotation = true;
 	}
 	
-	@Override
-	public void onPostMotion()
+	public void restoreIfNeeded()
 	{
-		if(!fakeRotation)
+		if(!didFakeRotation)
 			return;
 		
-		ClientPlayerEntity player = WurstClient.MC.player;
-		player.setYaw(realYaw);
-		player.setPitch(realPitch);
-		fakeRotation = false;
+		LocalPlayer player = WurstClient.MC.player;
+		player.setYRot(realYaw);
+		player.setXRot(realPitch);
+		shouldFakeRotation = false;
+		didFakeRotation = false;
 	}
 	
-	public void faceVectorPacket(Vec3d vec)
+	public void faceVectorPacket(Vec3 vec)
 	{
 		Rotation needed = RotationUtils.getNeededRotations(vec);
-		ClientPlayerEntity player = WurstClient.MC.player;
+		LocalPlayer player = WurstClient.MC.player;
 		
-		fakeRotation = true;
+		shouldFakeRotation = true;
 		serverYaw =
-			RotationUtils.limitAngleChange(player.getYaw(), needed.yaw());
+			RotationUtils.limitAngleChange(player.getYRot(), needed.yaw());
 		serverPitch = needed.pitch();
 	}
 	
-	public void faceVectorClient(Vec3d vec)
+	public void faceVectorClient(Vec3 vec)
 	{
 		Rotation needed = RotationUtils.getNeededRotations(vec);
 		
-		ClientPlayerEntity player = WurstClient.MC.player;
-		player.setYaw(
-			RotationUtils.limitAngleChange(player.getYaw(), needed.yaw()));
-		player.setPitch(needed.pitch());
+		LocalPlayer player = WurstClient.MC.player;
+		player.setYRot(
+			RotationUtils.limitAngleChange(player.getYRot(), needed.yaw()));
+		player.setXRot(needed.pitch());
 	}
 	
-	public void faceVectorClientIgnorePitch(Vec3d vec)
+	public void faceVectorClientIgnorePitch(Vec3 vec)
 	{
 		Rotation needed = RotationUtils.getNeededRotations(vec);
 		
-		ClientPlayerEntity player = WurstClient.MC.player;
-		player.setYaw(
-			RotationUtils.limitAngleChange(player.getYaw(), needed.yaw()));
-		player.setPitch(0);
+		LocalPlayer player = WurstClient.MC.player;
+		player.setYRot(
+			RotationUtils.limitAngleChange(player.getYRot(), needed.yaw()));
+		player.setXRot(0);
 	}
 	
 	public float getServerYaw()
 	{
-		return fakeRotation ? serverYaw : WurstClient.MC.player.getYaw();
+		return shouldFakeRotation ? serverYaw : WurstClient.MC.player.getYRot();
 	}
 	
 	public float getServerPitch()
 	{
-		return fakeRotation ? serverPitch : WurstClient.MC.player.getPitch();
+		return shouldFakeRotation ? serverPitch
+			: WurstClient.MC.player.getXRot();
 	}
 }

@@ -1,11 +1,13 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
  * file, You can obtain one at: https://www.gnu.org/licenses/gpl-3.0.txt
  */
 package net.wurstclient.navigator;
+
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.awt.Color;
 import java.awt.Rectangle;
@@ -16,17 +18,17 @@ import java.util.Set;
 import java.util.TreeMap;
 
 import org.joml.Matrix3x2fStack;
-import org.lwjgl.glfw.GLFW;
 
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.client.sound.PositionedSoundInstance;
-import net.minecraft.sound.SoundEvents;
-import net.minecraft.text.Text;
-import net.minecraft.util.Colors;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.CommonColors;
 import net.wurstclient.Feature;
 import net.wurstclient.WurstClient;
 import net.wurstclient.clickgui.ClickGui;
@@ -47,7 +49,7 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 	private Feature feature;
 	private NavigatorMainScreen parent;
 	private ButtonData activeButton;
-	private ButtonWidget primaryButton;
+	private Button primaryButton;
 	private String text;
 	private ArrayList<ButtonData> buttonDatas = new ArrayList<>();
 	
@@ -70,6 +72,7 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 		
 		window.setWidth(308);
 		window.setFixedWidth(true);
+		window.setPositionClampingEnabled(false);
 		window.pack();
 	}
 	
@@ -83,8 +86,9 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 		boolean hasPrimaryAction = !primaryAction.isEmpty();
 		if(hasPrimaryAction)
 		{
-			primaryButton =
-				ButtonWidget.builder(Text.literal(primaryAction), b -> {
+			primaryButton = Button.builder(
+				net.minecraft.network.chat.Component.literal(primaryAction),
+				b -> {
 					TooManyHaxHack tooManyHax =
 						WurstClient.INSTANCE.getHax().tooManyHaxHack;
 					if(tooManyHax.isEnabled() && tooManyHax.isBlocked(feature))
@@ -97,11 +101,12 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 					feature.doPrimaryAction();
 					
 					primaryButton
-						.setMessage(Text.literal(feature.getPrimaryAction()));
+						.setMessage(net.minecraft.network.chat.Component
+							.literal(feature.getPrimaryAction()));
 					WurstClient.INSTANCE.getNavigator()
 						.addPreference(feature.getName());
-				}).dimensions(width / 2 - 151, height - 65, 302, 18).build();
-			addDrawableChild(primaryButton);
+				}).bounds(width / 2 - 151, height - 65, 302, 18).build();
+			addRenderableWidget(primaryButton);
 		}
 		
 		// type
@@ -152,8 +157,9 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 					public void press()
 					{
 						// add keybind
-						WurstClient.MC.setScreen(new NavigatorNewKeybindScreen(
-							possibleKeybinds, NavigatorFeatureScreen.this));
+						WurstClient.MC.gui.setScreen(
+							new NavigatorNewKeybindScreen(possibleKeybinds,
+								NavigatorFeatureScreen.this));
 					}
 				};
 			buttonDatas.add(addKeybindButton);
@@ -214,8 +220,9 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 					public void press()
 					{
 						// remove keybind
-						client.setScreen(new NavigatorRemoveKeybindScreen(
-							existingKeybinds, NavigatorFeatureScreen.this));
+						minecraft.gui.setScreen(
+							new NavigatorRemoveKeybindScreen(existingKeybinds,
+								NavigatorFeatureScreen.this));
 					}
 				});
 				addKeybindButton.x -= 16;
@@ -227,29 +234,34 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 	}
 	
 	@Override
-	protected void onKeyPress(int keyCode, int scanCode, int int_3)
+	protected void onKeyPress(KeyEvent context)
 	{
-		if(keyCode == GLFW.GLFW_KEY_ESCAPE
-			|| keyCode == GLFW.GLFW_KEY_BACKSPACE)
+		int keyCode = context.key();
+		
+		if(keyCode == InputConstants.KEY_ESCAPE
+			|| keyCode == InputConstants.KEY_BACKSPACE)
 			goBack();
 	}
 	
 	@Override
-	protected void onMouseClick(double x, double y, int button)
+	protected void onMouseClick(MouseButtonEvent context)
 	{
+		double x = context.x();
+		double y = context.y();
+		int button = context.button();
+		
 		// popups
-		if(WurstClient.INSTANCE.getGui().handleNavigatorPopupClick(x, y,
-			button))
+		if(WurstClient.INSTANCE.getGui().handlePopupMouseClick(x, y, button))
 			return;
 		
 		// back button
-		if(button == GLFW.GLFW_MOUSE_BUTTON_4)
+		if(button == InputConstants.MOUSE_BUTTON_4)
 		{
 			goBack();
 			return;
 		}
 		
-		boolean noButtons = Screens.getButtons(this).isEmpty();
+		boolean noButtons = Screens.getWidgets(this).isEmpty();
 		Rectangle area = new Rectangle(width / 2 - 154, 60, 308,
 			height - 60 - (noButtons ? 43 : 67));
 		if(!area.contains(x, y))
@@ -258,8 +270,8 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 		// buttons
 		if(activeButton != null)
 		{
-			client.getSoundManager().play(
-				PositionedSoundInstance.master(SoundEvents.UI_BUTTON_CLICK, 1));
+			minecraft.getSoundManager()
+				.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
 			activeButton.press();
 			WurstClient.INSTANCE.getNavigator()
 				.addPreference(feature.getName());
@@ -269,13 +281,13 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 		// component settings
 		WurstClient.INSTANCE.getGui().handleNavigatorMouseClick(
 			x - middleX + 154, y - 60 - scroll - windowComponentY, button,
-			window);
+			window, context);
 	}
 	
 	private void goBack()
 	{
 		parent.setExpanding(false);
-		client.setScreen(parent);
+		minecraft.gui.setScreen(parent);
 	}
 	
 	@Override
@@ -295,20 +307,21 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 	protected void onUpdate()
 	{
 		if(primaryButton != null)
-			primaryButton.setMessage(Text.literal(feature.getPrimaryAction()));
+			primaryButton.setMessage(net.minecraft.network.chat.Component
+				.literal(feature.getPrimaryAction()));
 	}
 	
 	@Override
-	protected void onRender(DrawContext context, int mouseX, int mouseY,
-		float partialTicks)
+	protected void onRender(GuiGraphicsExtractor extractor, int mouseX,
+		int mouseY, float partialTicks)
 	{
-		Matrix3x2fStack matrixStack = context.getMatrices();
+		Matrix3x2fStack matrixStack = extractor.pose();
 		ClickGui gui = WurstClient.INSTANCE.getGui();
 		int txtColor = gui.getTxtColor();
 		
 		// title bar
-		context.drawCenteredTextWithShadow(client.textRenderer,
-			feature.getName(), middleX, 32, txtColor);
+		extractor.centeredText(minecraft.font, feature.getName(), middleX, 32,
+			txtColor);
 		
 		// background
 		int bgx1 = middleX - 154;
@@ -316,18 +329,18 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 		int bgx2 = middleX + 154;
 		int bgy1 = 60;
 		int bgy2 = height - 43;
-		boolean noButtons = Screens.getButtons(this).isEmpty();
+		boolean noButtons = Screens.getWidgets(this).isEmpty();
 		int bgy3 = bgy2 - (noButtons ? 0 : 24);
 		int windowY1 = bgy1 + scroll + windowComponentY;
 		int windowY2 = windowY1 + window.getInnerHeight();
 		
-		context.fill(bgx1, bgy1, bgx2, MathHelper.clamp(windowY1, bgy1, bgy3),
+		extractor.fill(bgx1, bgy1, bgx2, Math.clamp(windowY1, bgy1, bgy3),
 			getBackgroundColor());
-		context.fill(bgx1, MathHelper.clamp(windowY2, bgy1, bgy3), bgx2, bgy2,
+		extractor.fill(bgx1, Math.clamp(windowY2, bgy1, bgy3), bgx2, bgy2,
 			getBackgroundColor());
-		RenderUtils.drawBoxShadow2D(context, bgx1, bgy1, bgx2, bgy2);
+		RenderUtils.drawBoxShadow2D(extractor, bgx1, bgy1, bgx2, bgy2);
 		
-		context.enableScissor(bgx1, bgy1, bgx2, bgy3);
+		extractor.enableScissor(bgx1, bgy1, bgx2, bgy3);
 		
 		// settings
 		gui.setTooltip("");
@@ -349,8 +362,8 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 			// window background
 			// left & right
 			int bgColor = getBackgroundColor();
-			context.fill(x1, y3, x3, y2, bgColor);
-			context.fill(x5, y3, x2, y2, bgColor);
+			extractor.fill(x1, y3, x3, y2, bgColor);
+			extractor.fill(x5, y3, x2, y2, bgColor);
 			
 			// window background
 			// between children
@@ -365,7 +378,7 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 				if(yc2 > bgy3 - windowY1)
 					break;
 				
-				context.fill(xc1, yc1, xc2, yc2, bgColor);
+				extractor.fill(xc1, yc1, xc2, yc2, bgColor);
 			}
 			
 			// window background
@@ -380,7 +393,7 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 				yc1 = lastChild.getY() + lastChild.getHeight();
 			}
 			int yc2 = yc1 + 2;
-			context.fill(xc1, yc1, xc2, yc2, bgColor);
+			extractor.fill(xc1, yc1, xc2, yc2, bgColor);
 		}
 		
 		for(int i = 0; i < window.countChildren(); i++)
@@ -391,7 +404,7 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 			if(child.getY() > bgy3 - windowY1)
 				break;
 			
-			child.render(context, mouseX - bgx1, mouseY - windowY1,
+			child.render(extractor, mouseX - bgx1, mouseY - windowY1,
 				partialTicks);
 		}
 		matrixStack.popMatrix();
@@ -420,33 +433,31 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 			float[] rgb = buttonData.color.getColorComponents(null);
 			
 			// button
-			drawBox(context, x1, y1, x2, y2,
+			drawBox(extractor, x1, y1, x2, y2,
 				RenderUtils.toIntColor(rgb, alpha));
 			
 			// text
-			context.state.goUpLayer();
-			context.drawCenteredTextWithShadow(client.textRenderer,
-				buttonData.buttonText, (x1 + x2) / 2,
-				y1 + (buttonData.height - 10) / 2 + 1, buttonData.isLocked()
-					? WurstColors.VERY_LIGHT_GRAY : buttonData.textColor);
-			context.state.goDownLayer();
+			extractor.guiRenderState.up();
+			extractor.centeredText(minecraft.font, buttonData.buttonText,
+				(x1 + x2) / 2, y1 + (buttonData.height - 10) / 2 + 1,
+				buttonData.isLocked() ? WurstColors.VERY_LIGHT_GRAY
+					: buttonData.textColor);
 		}
 		
 		// text
 		int textY = bgy1 + scroll + 2;
-		context.state.goUpLayer();
+		extractor.guiRenderState.up();
 		for(String line : text.split("\n"))
 		{
-			context.drawText(client.textRenderer, line, bgx1 + 2, textY,
-				txtColor, false);
-			textY += client.textRenderer.fontHeight;
+			extractor.text(minecraft.font, line, bgx1 + 2, textY, txtColor,
+				false);
+			textY += minecraft.font.lineHeight;
 		}
-		context.state.goDownLayer();
 		
-		context.disableScissor();
+		extractor.disableScissor();
 		
 		// buttons below scissor box
-		for(ClickableWidget button : Screens.getButtons(this))
+		for(AbstractWidget button : Screens.getWidgets(this))
 		{
 			// positions
 			int x1 = button.getX();
@@ -464,28 +475,29 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 				buttonColor = hovering ? 0x40606060 : 0x40404040;
 			
 			// button
-			drawBox(context, x1, y1, x2, y2, buttonColor);
+			drawBox(extractor, x1, y1, x2, y2, buttonColor);
 			
 			// text
 			String buttonText = button.getMessage().getString();
-			context.state.goUpLayer();
-			context.drawText(client.textRenderer, buttonText,
-				(x1 + x2 - client.textRenderer.getWidth(buttonText)) / 2,
-				y1 + 5, txtColor, false);
-			context.state.goDownLayer();
+			extractor.guiRenderState.up();
+			extractor.text(minecraft.font, buttonText,
+				(x1 + x2 - minecraft.font.width(buttonText)) / 2, y1 + 5,
+				txtColor, false);
 		}
 		
 		// popups & tooltip
-		gui.renderPopups(context, mouseX, mouseY);
-		gui.renderTooltip(context, mouseX, mouseY);
+		gui.closePopupsOutsideArea(window, bgx1, bgy1, bgx2, bgy3);
+		gui.renderPopups(extractor, mouseX, mouseY);
+		gui.renderTooltip(extractor, mouseX, mouseY);
 	}
 	
 	@Override
-	public void close()
+	public void onClose()
 	{
 		window.close();
-		WurstClient.INSTANCE.getGui().handleMouseClick(Integer.MIN_VALUE,
-			Integer.MIN_VALUE, 0);
+		WurstClient.INSTANCE.getGui().handleMouseClick(
+			new MouseButtonEvent(Double.MIN_VALUE, Double.MIN_VALUE,
+				new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)));
 	}
 	
 	public Feature getFeature()
@@ -512,7 +524,7 @@ public final class NavigatorFeatureScreen extends NavigatorScreen
 	{
 		public String buttonText;
 		public Color color;
-		public int textColor = Colors.WHITE;
+		public int textColor = CommonColors.WHITE;
 		
 		public ButtonData(int x, int y, int width, int height,
 			String buttonText, int color)

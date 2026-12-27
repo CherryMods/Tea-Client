@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -10,8 +10,8 @@ package net.wurstclient.commands;
 import java.util.Collections;
 import java.util.List;
 
-import net.minecraft.item.Item;
-import net.minecraft.registry.Registries;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.item.Item;
 import net.wurstclient.DontBlock;
 import net.wurstclient.Feature;
 import net.wurstclient.command.CmdError;
@@ -65,7 +65,7 @@ public final class ItemListCmd extends Command
 			break;
 			
 			case "reset":
-			setting.resetToDefaults();
+			setting.resetToDefault();
 			break;
 			
 			default:
@@ -81,7 +81,7 @@ public final class ItemListCmd extends Command
 		
 		Item item = CmdUtils.parseItem(args[3]);
 		
-		String itemName = Registries.ITEM.getId(item).toString();
+		String itemName = BuiltInRegistries.ITEM.getKey(item).toString();
 		int index = Collections.binarySearch(setting.getItemNames(), itemName);
 		if(index >= 0)
 			throw new CmdError(feature.getName() + " " + setting.getName()
@@ -98,7 +98,7 @@ public final class ItemListCmd extends Command
 		
 		Item item = CmdUtils.parseItem(args[3]);
 		
-		String itemName = Registries.ITEM.getId(item).toString();
+		String itemName = BuiltInRegistries.ITEM.getKey(item).toString();
 		int index = Collections.binarySearch(setting.getItemNames(), itemName);
 		if(index < 0)
 			throw new CmdError(feature.getName() + " " + setting.getName()

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,24 +7,25 @@
  */
 package net.wurstclient.clickgui.screens;
 
+import com.mojang.blaze3d.Blaze3D;
+import com.mojang.blaze3d.platform.InputConstants;
+
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 
-import org.lwjgl.glfw.GLFW;
-
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.Drawable;
-import net.minecraft.client.gui.screen.ConfirmScreen;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.AlwaysSelectedEntryListWidget;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.text.Text;
-import net.minecraft.util.Colors;
-import net.minecraft.util.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.ObjectSelectionList;
+import net.minecraft.client.gui.components.Renderable;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.CommonColors;
 import net.wurstclient.settings.FileSetting;
 import net.wurstclient.util.WurstColors;
 
@@ -34,11 +35,11 @@ public final class SelectFileScreen extends Screen
 	private final FileSetting setting;
 	
 	private ListGui listGui;
-	private ButtonWidget doneButton;
+	private Button doneButton;
 	
 	public SelectFileScreen(Screen prevScreen, FileSetting blockList)
 	{
-		super(Text.literal(""));
+		super(Component.literal(""));
 		this.prevScreen = prevScreen;
 		setting = blockList;
 	}
@@ -46,35 +47,35 @@ public final class SelectFileScreen extends Screen
 	@Override
 	public void init()
 	{
-		listGui = new ListGui(client, this, setting.listFiles());
-		addSelectableChild(listGui);
+		listGui = new ListGui(minecraft, this, setting.listFiles());
+		addWidget(listGui);
 		
-		addDrawableChild(
-			ButtonWidget.builder(Text.literal("Open Folder"), b -> openFolder())
-				.dimensions(8, 8, 100, 20).build());
+		addRenderableWidget(
+			Button.builder(Component.literal("Open Folder"), b -> openFolder())
+				.bounds(8, 8, 100, 20).build());
 		
-		addDrawableChild(ButtonWidget
-			.builder(Text.literal("Reset to Defaults"),
+		addRenderableWidget(Button
+			.builder(Component.literal("Reset to Defaults"),
 				b -> askToConfirmReset())
-			.dimensions(width - 108, 8, 100, 20).build());
+			.bounds(width - 108, 8, 100, 20).build());
 		
-		doneButton = addDrawableChild(
-			ButtonWidget.builder(Text.literal("Done"), b -> done())
-				.dimensions(width / 2 - 102, height - 48, 100, 20).build());
+		doneButton = addRenderableWidget(
+			Button.builder(Component.literal("Done"), b -> done())
+				.bounds(width / 2 - 102, height - 48, 100, 20).build());
 		
-		addDrawableChild(
-			ButtonWidget.builder(Text.literal("Cancel"), b -> openPrevScreen())
-				.dimensions(width / 2 + 2, height - 48, 100, 20).build());
+		addRenderableWidget(
+			Button.builder(Component.literal("Cancel"), b -> openPrevScreen())
+				.bounds(width / 2 + 2, height - 48, 100, 20).build());
 	}
 	
 	private void openFolder()
 	{
-		Util.getOperatingSystem().open(setting.getFolder().toFile());
+		Blaze3D.openPath(setting.getFolder());
 	}
 	
 	private void openPrevScreen()
 	{
-		client.setScreen(prevScreen);
+		minecraft.gui.setScreen(prevScreen);
 	}
 	
 	private void done()
@@ -91,14 +92,15 @@ public final class SelectFileScreen extends Screen
 	
 	private void askToConfirmReset()
 	{
-		Text title = Text.literal("Reset Folder");
+		Component title = Component.literal("Reset Folder");
 		
-		Text message = Text
+		Component message = Component
 			.literal("This will empty the '" + setting.getFolder().getFileName()
 				+ "' folder and then re-generate the default files.\n"
 				+ "Are you sure you want to do this?");
 		
-		client.setScreen(new ConfirmScreen(this::confirmReset, title, message));
+		minecraft.gui
+			.setScreen(new ConfirmScreen(this::confirmReset, title, message));
 	}
 	
 	private void confirmReset(boolean confirmed)
@@ -106,46 +108,46 @@ public final class SelectFileScreen extends Screen
 		if(confirmed)
 			setting.resetFolder();
 		
-		client.setScreen(SelectFileScreen.this);
+		minecraft.gui.setScreen(SelectFileScreen.this);
 	}
 	
 	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int modifiers)
+	public boolean keyPressed(KeyEvent context)
 	{
-		if(keyCode == GLFW.GLFW_KEY_ENTER)
+		if(context.key() == InputConstants.KEY_RETURN)
 			done();
-		else if(keyCode == GLFW.GLFW_KEY_ESCAPE)
+		else if(context.key() == InputConstants.KEY_ESCAPE)
 			openPrevScreen();
 		
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		return super.keyPressed(context);
 	}
 	
 	@Override
 	public void tick()
 	{
-		doneButton.active = listGui.getSelectedOrNull() != null;
+		doneButton.active = listGui.getSelected() != null;
 	}
 	
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY,
-		float partialTicks)
+	public void extractRenderState(GuiGraphicsExtractor extractor)
 	{
-		listGui.render(context, mouseX, mouseY, partialTicks);
+		listGui.extractRenderState(extractor);
 		
-		context.drawCenteredTextWithShadow(client.textRenderer,
-			setting.getName(), width / 2, 12, Colors.WHITE);
+		extractor.centeredText(minecraft.font, setting.getName(), width / 2, 12,
+			CommonColors.WHITE);
 		
-		for(Drawable drawable : drawables)
-			drawable.render(context, mouseX, mouseY, partialTicks);
+		for(Renderable drawable : renderables)
+			drawable.extractRenderState(extractor);
 		
-		if(doneButton.isSelected() && !doneButton.active)
-			context.drawTooltip(textRenderer,
-				Arrays.asList(Text.literal("You must first select a file.")),
-				mouseX, mouseY);
+		if(doneButton.isHighlighted() && !doneButton.active)
+			extractor.setComponentTooltipForNextFrame(font,
+				Arrays
+					.asList(Component.literal("You must first select a file.")),
+				extractor.mouseX(), extractor.mouseY());
 	}
 	
 	@Override
-	public boolean shouldPause()
+	public boolean isPauseScreen()
 	{
 		return false;
 	}
@@ -157,7 +159,7 @@ public final class SelectFileScreen extends Screen
 	}
 	
 	private final class Entry
-		extends AlwaysSelectedEntryListWidget.Entry<SelectFileScreen.Entry>
+		extends ObjectSelectionList.Entry<SelectFileScreen.Entry>
 	{
 		private final Path path;
 		
@@ -167,36 +169,37 @@ public final class SelectFileScreen extends Screen
 		}
 		
 		@Override
-		public Text getNarration()
+		public Component getNarration()
 		{
-			return Text.translatable("narrator.select",
+			return Component.translatable("narrator.select",
 				"File " + path.getFileName());
 		}
 		
 		@Override
-		public void render(DrawContext context, int index, int y, int x,
-			int entryWidth, int entryHeight, int mouseX, int mouseY,
-			boolean hovered, float tickDelta)
+		public void extractContent(GuiGraphicsExtractor extractor,
+			boolean hovered)
 		{
-			TextRenderer tr = client.textRenderer;
+			int x = getContentX();
+			int y = getContentY();
+			
+			Font tr = minecraft.font;
 			
 			String fileName = "" + path.getFileName();
-			context.drawTextWithShadow(tr, fileName, x + 28, y,
+			extractor.text(tr, fileName, x + 28, y,
 				WurstColors.VERY_LIGHT_GRAY);
 			
-			String relPath = "" + client.runDirectory.toPath().relativize(path);
-			context.drawTextWithShadow(tr, relPath, x + 28, y + 9,
-				Colors.LIGHT_GRAY);
+			String relPath =
+				"" + minecraft.gameDirectory.toPath().relativize(path);
+			extractor.text(tr, relPath, x + 28, y + 9, CommonColors.LIGHT_GRAY);
 		}
 	}
 	
 	private final class ListGui
-		extends AlwaysSelectedEntryListWidget<SelectFileScreen.Entry>
+		extends ObjectSelectionList<SelectFileScreen.Entry>
 	{
-		public ListGui(MinecraftClient mc, SelectFileScreen screen,
-			List<Path> list)
+		public ListGui(Minecraft mc, SelectFileScreen screen, List<Path> list)
 		{
-			super(mc, screen.width, screen.height - 96, 36, 20, 0);
+			super(mc, screen.width, screen.height - 96, 36, 20);
 			
 			list.stream().map(SelectFileScreen.Entry::new)
 				.forEach(this::addEntry);
@@ -204,7 +207,7 @@ public final class SelectFileScreen extends Screen
 		
 		public Path getSelectedPath()
 		{
-			SelectFileScreen.Entry selected = getSelectedOrNull();
+			SelectFileScreen.Entry selected = getSelected();
 			return selected != null ? selected.path : null;
 		}
 	}

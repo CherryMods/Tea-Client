@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -16,7 +16,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
-import net.minecraft.util.math.MathHelper;
 import net.wurstclient.WurstClient;
 import net.wurstclient.clickgui.Component;
 import net.wurstclient.clickgui.components.ColorComponent;
@@ -73,7 +72,7 @@ public final class ColorSetting extends Setting
 	
 	public int getColorI(float alpha)
 	{
-		return getColorI((int)(MathHelper.clamp(alpha, 0, 1) * 255));
+		return getColorI((int)(Math.clamp(alpha, 0, 1) * 255));
 	}
 	
 	public int getRed()
@@ -103,6 +102,12 @@ public final class ColorSetting extends Setting
 	}
 	
 	@Override
+	public void resetToDefault()
+	{
+		setColor(defaultColor);
+	}
+	
+	@Override
 	public Component getComponent()
 	{
 		return new ColorComponent(this);
@@ -121,7 +126,7 @@ public final class ColorSetting extends Setting
 		}catch(JsonException e)
 		{
 			e.printStackTrace();
-			setColor(defaultColor);
+			resetToDefault();
 		}
 	}
 	

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,11 +7,11 @@
  */
 package net.wurstclient.util;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.wurstclient.RotationFaker;
 import net.wurstclient.WurstClient;
 
@@ -19,31 +19,24 @@ public enum RotationUtils
 {
 	;
 	
-	private static final MinecraftClient MC = WurstClient.MC;
+	private static final Minecraft MC = WurstClient.MC;
 	
-	public static Vec3d getEyesPos()
+	public static Vec3 getClientLookVec(float partialTicks)
 	{
-		ClientPlayerEntity player = MC.player;
-		float eyeHeight = player.getEyeHeight(player.getPose());
-		return player.getPos().add(0, eyeHeight, 0);
-	}
-	
-	public static Vec3d getClientLookVec(float partialTicks)
-	{
-		float yaw = MC.player.getYaw(partialTicks);
-		float pitch = MC.player.getPitch(partialTicks);
+		float yaw = MC.player.getViewYRot(partialTicks);
+		float pitch = MC.player.getViewXRot(partialTicks);
 		return new Rotation(yaw, pitch).toLookVec();
 	}
 	
-	public static Vec3d getServerLookVec()
+	public static Vec3 getServerLookVec()
 	{
 		RotationFaker rf = WurstClient.INSTANCE.getRotationFaker();
 		return new Rotation(rf.getServerYaw(), rf.getServerPitch()).toLookVec();
 	}
 	
-	public static Rotation getNeededRotations(Vec3d vec)
+	public static Rotation getNeededRotations(Vec3 vec)
 	{
-		Vec3d eyes = getEyesPos();
+		Vec3 eyes = MC.player.getEyePosition();
 		
 		double diffX = vec.x - eyes.x;
 		double diffZ = vec.z - eyes.z;
@@ -56,57 +49,73 @@ public enum RotationUtils
 		return Rotation.wrapped((float)yaw, (float)pitch);
 	}
 	
-	public static double getAngleToLookVec(Vec3d vec)
+	public static double getAngleToLookVec(Vec3 vec)
 	{
-		ClientPlayerEntity player = MC.player;
-		Rotation current = new Rotation(player.getYaw(), player.getPitch());
+		LocalPlayer player = MC.player;
+		Rotation current = new Rotation(player.getYRot(), player.getXRot());
 		Rotation needed = getNeededRotations(vec);
 		return current.getAngleTo(needed);
 	}
 	
-	public static float getHorizontalAngleToLookVec(Vec3d vec)
+	public static double getYawPitchDistanceToLookVec(Vec3 vec)
 	{
-		float currentYaw = MathHelper.wrapDegrees(MC.player.getYaw());
+		LocalPlayer player = MC.player;
+		Rotation current = new Rotation(player.getYRot(), player.getXRot());
+		Rotation needed = getNeededRotations(vec);
+		return current.getYawPitchDistanceTo(needed);
+	}
+	
+	public static float getHorizontalAngleToLookVec(Vec3 vec)
+	{
+		float currentYaw = Mth.wrapDegrees(MC.player.getYRot());
 		float neededYaw = getNeededRotations(vec).yaw();
-		return MathHelper.wrapDegrees(currentYaw - neededYaw);
+		return Mth.wrapDegrees(currentYaw - neededYaw);
 	}
 	
-	/**
-	 * Returns true if the player is already facing within 1 degree of the
-	 * specified rotation.
-	 */
-	public static boolean isAlreadyFacing(Rotation rotation)
-	{
-		return getAngleToLastReportedLookVec(rotation) <= 1.0;
-	}
-	
-	public static double getAngleToLastReportedLookVec(Vec3d vec)
+	public static double getAngleToLastReportedLookVec(Vec3 vec)
 	{
 		Rotation needed = getNeededRotations(vec);
-		return getAngleToLastReportedLookVec(needed);
+		return getLastReportedRotation().getAngleTo(needed);
 	}
 	
-	public static double getAngleToLastReportedLookVec(Rotation rotation)
+	public static Rotation getClientRotation()
 	{
-		ClientPlayerEntity player = MC.player;
+		LocalPlayer player = MC.player;
+		return new Rotation(player.getYRot(), player.getXRot());
+	}
+	
+	public static Rotation getLastReportedRotation()
+	{
+		LocalPlayer player = MC.player;
 		
 		// lastYaw/Pitch do not get updated when the player is in a vehicle
-		Rotation lastReported = player.hasVehicle()
-			? new Rotation(player.getYaw(), player.getPitch())
-			: new Rotation(player.lastYawClient, player.lastPitchClient);
-		
-		return lastReported.getAngleTo(rotation);
+		return player.isPassenger() ? getClientRotation()
+			: new Rotation(player.yRotLast, player.xRotLast);
+	}
+	
+	public static double getDegreesPerMouseUnit()
+	{
+		double sensitivity = MC.options.sensitivity().get() * 0.6F + 0.2F;
+		return sensitivity * sensitivity * sensitivity * 8 * 0.15F;
 	}
 	
 	/**
-	 * Returns true if the player is facing anywhere within the given box
-	 * and is no further away than the given range.
+	 * Casts a ray from the player's eye position along the given rotation and
+	 * returns the point where it first intersects the given box, the player's
+	 * eye position if it is inside the box, or <code>null</code> if the ray
+	 * misses.
 	 */
-	public static boolean isFacingBox(Box box, double range)
+	public static Vec3 raycastBox(Rotation rotation, AABB box)
 	{
-		Vec3d start = getEyesPos();
-		Vec3d end = start.add(getServerLookVec().multiply(range));
-		return box.raycast(start, end).isPresent();
+		Vec3 start = MC.player.getEyePosition();
+		if(box.contains(start))
+			return start;
+		
+		Vec3 center = box.getCenter();
+		double maxDist = start.distanceTo(center)
+			+ center.distanceTo(box.getMaxPosition()) + 1;
+		Vec3 end = start.add(rotation.toLookVec().scale(maxDist));
+		return box.clip(start, end).orElse(null);
 	}
 	
 	/**
@@ -116,25 +125,7 @@ public enum RotationUtils
 	 */
 	public static Rotation slowlyTurnTowards(Rotation end, float maxChange)
 	{
-		float startYaw = MC.player.lastYawClient;
-		float startPitch = MC.player.lastPitchClient;
-		float endYaw = end.yaw();
-		float endPitch = end.pitch();
-		
-		float yawChange = Math.abs(MathHelper.wrapDegrees(endYaw - startYaw));
-		float pitchChange =
-			Math.abs(MathHelper.wrapDegrees(endPitch - startPitch));
-		
-		float maxChangeYaw = pitchChange == 0 ? maxChange
-			: Math.min(maxChange, maxChange * yawChange / pitchChange);
-		float maxChangePitch = yawChange == 0 ? maxChange
-			: Math.min(maxChange, maxChange * pitchChange / yawChange);
-		
-		float nextYaw = limitAngleChange(startYaw, endYaw, maxChangeYaw);
-		float nextPitch =
-			limitAngleChange(startPitch, endPitch, maxChangePitch);
-		
-		return new Rotation(nextYaw, nextPitch);
+		return getLastReportedRotation().slowlyTurnTowards(end, maxChange);
 	}
 	
 	/**
@@ -149,11 +140,11 @@ public enum RotationUtils
 	public static float limitAngleChange(float current, float intended,
 		float maxChange)
 	{
-		float currentWrapped = MathHelper.wrapDegrees(current);
-		float intendedWrapped = MathHelper.wrapDegrees(intended);
+		float currentWrapped = Mth.wrapDegrees(current);
+		float intendedWrapped = Mth.wrapDegrees(intended);
 		
-		float change = MathHelper.wrapDegrees(intendedWrapped - currentWrapped);
-		change = MathHelper.clamp(change, -maxChange, maxChange);
+		float change = Mth.wrapDegrees(intendedWrapped - currentWrapped);
+		change = Math.clamp(change, -maxChange, maxChange);
 		
 		return current + change;
 	}
@@ -173,10 +164,10 @@ public enum RotationUtils
 	 */
 	public static float limitAngleChange(float current, float intended)
 	{
-		float currentWrapped = MathHelper.wrapDegrees(current);
-		float intendedWrapped = MathHelper.wrapDegrees(intended);
+		float currentWrapped = Mth.wrapDegrees(current);
+		float intendedWrapped = Mth.wrapDegrees(intended);
 		
-		float change = MathHelper.wrapDegrees(intendedWrapped - currentWrapped);
+		float change = Mth.wrapDegrees(intendedWrapped - currentWrapped);
 		
 		return current + change;
 	}

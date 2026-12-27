@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -8,30 +8,28 @@
 package net.wurstclient.hacks;
 
 import java.awt.Color;
-import java.util.Comparator;
-import java.util.function.ToDoubleFunction;
 import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.BowItem;
-import net.minecraft.item.CrossbowItem;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.math.Box;
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.BowItem;
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.events.GUIRenderListener;
 import net.wurstclient.events.RenderListener;
 import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.Hack;
+import net.wurstclient.settings.AttackPrioritySetting;
+import net.wurstclient.settings.AttackPrioritySetting.AttackPriority;
 import net.wurstclient.settings.ColorSetting;
-import net.wurstclient.settings.EnumSetting;
 import net.wurstclient.settings.SliderSetting;
 import net.wurstclient.settings.SliderSetting.ValueDisplay;
 import net.wurstclient.settings.filterlists.EntityFilterList;
@@ -43,13 +41,8 @@ import net.wurstclient.util.RotationUtils;
 public final class BowAimbotHack extends Hack
 	implements UpdateListener, RenderListener, GUIRenderListener
 {
-	private final EnumSetting<Priority> priority = new EnumSetting<>("Priority",
-		"Determines which entity will be attacked first.\n"
-			+ "\u00a7lDistance\u00a7r - Attacks the closest entity.\n"
-			+ "\u00a7lAngle\u00a7r - Attacks the entity that requires the least head movement.\n"
-			+ "\u00a7lAngle+Dist\u00a7r - A hybrid of Angle and Distance. This is usually the best at figuring out what you want to aim at.\n"
-			+ "\u00a7lHealth\u00a7r - Attacks the weakest entity.",
-		Priority.values(), Priority.ANGLE_DIST);
+	private final AttackPrioritySetting priority = new AttackPrioritySetting(
+		AttackPrioritySetting.genericDescription(), AttackPriority.ANGLE_DIST);
 	
 	private final SliderSetting predictMovement = new SliderSetting(
 		"Predict movement",
@@ -57,7 +50,7 @@ public final class BowAimbotHack extends Hack
 		0.2, 0, 2, 0.01, ValueDisplay.PERCENTAGE);
 	
 	private final EntityFilterList entityFilters =
-		EntityFilterList.genericCombat();
+		EntityFilterList.genericRangedCombat();
 	
 	private final ColorSetting color = new ColorSetting("ESP color",
 		"Color of the box that BowAimbot draws around the target.", Color.RED);
@@ -102,10 +95,10 @@ public final class BowAimbotHack extends Hack
 	@Override
 	public void onUpdate()
 	{
-		ClientPlayerEntity player = MC.player;
+		LocalPlayer player = MC.player;
 		
 		// check if item is ranged weapon
-		ItemStack stack = MC.player.getInventory().getSelectedStack();
+		ItemStack stack = MC.player.getInventory().getSelectedItem();
 		Item item = stack.getItem();
 		if(!(item instanceof BowItem || item instanceof CrossbowItem))
 		{
@@ -114,7 +107,7 @@ public final class BowAimbotHack extends Hack
 		}
 		
 		// check if using bow
-		if(item instanceof BowItem && !MC.options.useKey.isPressed()
+		if(item instanceof BowItem && !MC.options.keyUse.isDown()
 			&& !player.isUsingItem())
 		{
 			target = null;
@@ -130,33 +123,32 @@ public final class BowAimbotHack extends Hack
 		
 		// set target
 		if(filterEntities(Stream.of(target)) == null)
-			target = filterEntities(StreamSupport
-				.stream(MC.world.getEntities().spliterator(), true));
+			target = filterEntities(EntityUtils.getEntities());
 		
 		if(target == null)
 			return;
 		
 		// set velocity
-		velocity = (72000 - player.getItemUseTimeLeft()) / 20F;
+		velocity = (72000 - player.getUseItemRemainingTicks()) / 20F;
 		velocity = (velocity * velocity + velocity * 2) / 3;
 		if(velocity > 1)
 			velocity = 1;
 		
 		// set position to aim at
-		double d = RotationUtils.getEyesPos().distanceTo(
+		double d = player.getEyePosition().distanceTo(
 			target.getBoundingBox().getCenter()) * predictMovement.getValue();
-		double posX = target.getX() + (target.getX() - target.lastRenderX) * d
-			- player.getX();
-		double posY = target.getY() + (target.getY() - target.lastRenderY) * d
-			+ target.getHeight() * 0.5 - player.getY()
+		double posX =
+			target.getX() + (target.getX() - target.xOld) * d - player.getX();
+		double posY = target.getY() + (target.getY() - target.yOld) * d
+			+ target.getBbHeight() * 0.5 - player.getY()
 			- player.getEyeHeight(player.getPose());
-		double posZ = target.getZ() + (target.getZ() - target.lastRenderZ) * d
-			- player.getZ();
+		double posZ =
+			target.getZ() + (target.getZ() - target.zOld) * d - player.getZ();
 		
 		// set yaw
 		float neededYaw = (float)Math.toDegrees(Math.atan2(posZ, posX)) - 90;
-		MC.player.setYaw(
-			RotationUtils.limitAngleChange(MC.player.getYaw(), neededYaw));
+		MC.player.setYRot(
+			RotationUtils.limitAngleChange(MC.player.getYRot(), neededYaw));
 		
 		// calculate needed pitch
 		double hDistance = Math.sqrt(posX * posX + posZ * posZ);
@@ -173,25 +165,27 @@ public final class BowAimbotHack extends Hack
 			WURST.getRotationFaker()
 				.faceVectorClient(target.getBoundingBox().getCenter());
 		else
-			MC.player.setPitch(neededPitch);
+			MC.player.setXRot(neededPitch);
 	}
 	
 	private Entity filterEntities(Stream<Entity> s)
 	{
-		Stream<Entity> stream = s.filter(EntityUtils.IS_ATTACKABLE);
+		Stream<Entity> stream = s.filter(EntityUtils.IS_ATTACKABLE_RANGED);
 		stream = entityFilters.applyTo(stream);
 		
-		return stream.min(priority.getSelected().comparator).orElse(null);
+		return stream
+			.min(priority.getComparator(e -> e.getBoundingBox().getCenter()))
+			.orElse(null);
 	}
 	
 	@Override
-	public void onRender(MatrixStack matrixStack, float partialTicks)
+	public void onRender(PoseStack matrixStack, float partialTicks)
 	{
 		if(target == null)
 			return;
 		
-		Box box = EntityUtils.getLerpedBox(target, partialTicks)
-			.offset(0, 0.05, 0).expand(0.05);
+		AABB box = EntityUtils.getLerpedBox(target, partialTicks)
+			.move(0, 0.05, 0).inflate(0.05);
 		
 		int quadColor = color.getColorI(0.5F * velocity);
 		RenderUtils.drawSolidBox(matrixStack, box, quadColor, false);
@@ -201,7 +195,7 @@ public final class BowAimbotHack extends Hack
 	}
 	
 	@Override
-	public void onRenderGUI(DrawContext context, float partialTicks)
+	public void onRenderGUI(GuiGraphicsExtractor extractor, float partialTicks)
 	{
 		if(target == null)
 			return;
@@ -212,51 +206,18 @@ public final class BowAimbotHack extends Hack
 		else
 			message = "Target Locked";
 		
-		TextRenderer tr = MC.textRenderer;
-		int msgWidth = tr.getWidth(message);
+		Font tr = MC.font;
+		int msgWidth = tr.width(message);
 		
-		int msgX1 = context.getScaledWindowWidth() / 2 - msgWidth / 2;
+		int msgX1 = extractor.guiWidth() / 2 - msgWidth / 2;
 		int msgX2 = msgX1 + msgWidth + 3;
-		int msgY1 = context.getScaledWindowHeight() / 2 + 1;
+		int msgY1 = extractor.guiHeight() / 2 + 1;
 		int msgY2 = msgY1 + 10;
 		
 		// background
-		context.fill(msgX1, msgY1, msgX2, msgY2, 0x80000000);
+		extractor.fill(msgX1, msgY1, msgX2, msgY2, 0x80000000);
 		
 		// text
-		context.drawText(tr, message, msgX1 + 2, msgY1 + 1, 0xFFFFFFFF, false);
-	}
-	
-	private enum Priority
-	{
-		DISTANCE("Distance", e -> MC.player.squaredDistanceTo(e)),
-		
-		ANGLE("Angle",
-			e -> RotationUtils
-				.getAngleToLookVec(e.getBoundingBox().getCenter())),
-		
-		ANGLE_DIST("Angle+Dist",
-			e -> Math
-				.pow(RotationUtils
-					.getAngleToLookVec(e.getBoundingBox().getCenter()), 2)
-				+ MC.player.squaredDistanceTo(e)),
-		
-		HEALTH("Health", e -> e instanceof LivingEntity
-			? ((LivingEntity)e).getHealth() : Integer.MAX_VALUE);
-		
-		private final String name;
-		private final Comparator<Entity> comparator;
-		
-		private Priority(String name, ToDoubleFunction<Entity> keyExtractor)
-		{
-			this.name = name;
-			comparator = Comparator.comparingDouble(keyExtractor);
-		}
-		
-		@Override
-		public String toString()
-		{
-			return name;
-		}
+		extractor.text(tr, message, msgX1 + 2, msgY1 + 1, 0xFFFFFFFF, false);
 	}
 }

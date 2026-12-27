@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,7 +7,7 @@
  */
 package net.wurstclient.ai;
 
-import net.minecraft.util.math.BlockPos;
+import net.minecraft.core.BlockPos;
 
 public class PathPos extends BlockPos
 {
@@ -20,7 +20,7 @@ public class PathPos extends BlockPos
 	
 	public PathPos(BlockPos pos, boolean jumping)
 	{
-		super(pos);
+		super(pos.getX(), pos.getY(), pos.getZ());
 		this.jumping = jumping;
 	}
 	

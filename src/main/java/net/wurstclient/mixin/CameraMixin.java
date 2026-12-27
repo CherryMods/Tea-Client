@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -10,45 +10,31 @@ package net.wurstclient.mixin;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyVariable;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import net.minecraft.block.enums.CameraSubmersionType;
-import net.minecraft.client.render.Camera;
-import net.wurstclient.WurstClient;
-import net.wurstclient.hacks.CameraDistanceHack;
+import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.wurstclient.event.EventManager;
+import net.wurstclient.events.VisGraphListener.VisGraphEvent;
 
 @Mixin(Camera.class)
 public abstract class CameraMixin
 {
-	@ModifyVariable(at = @At("HEAD"),
-		method = "clipToSpace(F)F",
-		argsOnly = true)
-	private float changeClipToSpaceDistance(float desiredCameraDistance)
+	/**
+	 * Disables smart culling when requested through {@link VisGraphEvent}.
+	 */
+	@Inject(
+		method = "extractRenderState(Lnet/minecraft/client/renderer/state/level/CameraRenderState;Lnet/minecraft/client/DeltaTracker;)V",
+		at = @At("RETURN"))
+	private void onExtractRenderState(CameraRenderState cameraState,
+		DeltaTracker deltaTracker, CallbackInfo ci)
 	{
-		CameraDistanceHack cameraDistance =
-			WurstClient.INSTANCE.getHax().cameraDistanceHack;
-		if(cameraDistance.isEnabled())
-			return cameraDistance.getDistance();
+		VisGraphEvent event = new VisGraphEvent();
+		EventManager.fire(event);
 		
-		return desiredCameraDistance;
+		if(event.isCancelled())
+			cameraState.smartCull = false;
 	}
 	
-	@Inject(at = @At("HEAD"), method = "clipToSpace(F)F", cancellable = true)
-	private void onClipToSpace(float desiredCameraDistance,
-		CallbackInfoReturnable<Float> cir)
-	{
-		if(WurstClient.INSTANCE.getHax().cameraNoClipHack.isEnabled())
-			cir.setReturnValue(desiredCameraDistance);
-	}
-	
-	@Inject(at = @At("HEAD"),
-		method = "getSubmersionType()Lnet/minecraft/block/enums/CameraSubmersionType;",
-		cancellable = true)
-	private void onGetSubmersionType(
-		CallbackInfoReturnable<CameraSubmersionType> cir)
-	{
-		if(WurstClient.INSTANCE.getHax().noOverlayHack.isEnabled())
-			cir.setReturnValue(CameraSubmersionType.NONE);
-	}
 }

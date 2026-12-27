@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,12 +7,13 @@
  */
 package net.wurstclient.hacks;
 
+import java.util.Comparator;
 import java.util.List;
-import java.util.stream.IntStream;
 
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.screen.slot.Slot;
-import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.client.gui.components.inventory.SlotGroup;
+import net.minecraft.client.gui.components.inventory.SlotWidget;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.world.inventory.ContainerInput;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.hack.Hack;
@@ -46,18 +47,18 @@ public final class AutoStealHack extends Hack
 		addSetting(reverseSteal);
 	}
 	
-	public void steal(HandledScreen<?> screen, int rows)
+	public void steal(AbstractContainerScreen<?> screen, int rows)
 	{
 		startClickingSlots(screen, 0, rows * 9, true);
 	}
 	
-	public void store(HandledScreen<?> screen, int rows)
+	public void store(AbstractContainerScreen<?> screen, int rows)
 	{
 		startClickingSlots(screen, rows * 9, rows * 9 + 36, false);
 	}
 	
-	private void startClickingSlots(HandledScreen<?> screen, int from, int to,
-		boolean steal)
+	private void startClickingSlots(AbstractContainerScreen<?> screen, int from,
+		int to, boolean steal)
 	{
 		if(thread != null && thread.isAlive())
 			thread.interrupt();
@@ -67,28 +68,33 @@ public final class AutoStealHack extends Hack
 			.start(() -> shiftClickSlots(screen, from, to, steal));
 	}
 	
-	private void shiftClickSlots(HandledScreen<?> screen, int from, int to,
-		boolean steal)
+	private void shiftClickSlots(AbstractContainerScreen<?> screen, int from,
+		int to, boolean steal)
 	{
-		List<Slot> slots = IntStream.range(from, to)
-			.mapToObj(i -> screen.getScreenHandler().slots.get(i)).toList();
+		List<SlotWidget> slots = screen.children().stream()
+			.filter(SlotGroup.class::isInstance).map(SlotGroup.class::cast)
+			.flatMap(group -> group.children().stream())
+			.filter(widget -> widget.slot().index >= from
+				&& widget.slot().index < to)
+			.sorted(Comparator.comparingInt(widget -> widget.slot().index))
+			.toList();
 		
 		if(reverseSteal.isChecked() && steal)
 			slots = slots.reversed();
 		
-		for(Slot slot : slots)
+		for(SlotWidget widget : slots)
 			try
 			{
-				if(slot.getStack().isEmpty())
+				if(widget.slot().getItem().isEmpty())
 					continue;
 				
 				Thread.sleep(delay.getValueI());
 				
-				if(MC.currentScreen == null)
+				if(MC.gui.screen() == null)
 					break;
 				
-				screen.onMouseClick(slot, slot.id, 0,
-					SlotActionType.QUICK_MOVE);
+				screen.slotClicked(widget, widget.slot().index, 0,
+					ContainerInput.QUICK_MOVE);
 				
 			}catch(InterruptedException e)
 			{
@@ -101,6 +107,4 @@ public final class AutoStealHack extends Hack
 	{
 		return buttons.isChecked();
 	}
-	
-	// See GenericContainerScreenMixin and ShulkerBoxScreenMixin
 }

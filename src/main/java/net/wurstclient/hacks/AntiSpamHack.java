@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -9,12 +9,11 @@ package net.wurstclient.hacks;
 
 import java.util.List;
 
-import net.minecraft.client.gui.hud.ChatHud;
-import net.minecraft.client.gui.hud.ChatHudLine;
-import net.minecraft.client.util.ChatMessages;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.OrderedText;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.components.ComponentRenderUtils;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Mth;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.events.ChatInputListener;
@@ -46,15 +45,15 @@ public final class AntiSpamHack extends Hack implements ChatInputListener
 	@Override
 	public void onReceivedMessage(ChatInputEvent event)
 	{
-		List<ChatHudLine.Visible> chatLines = event.getChatLines();
+		List<GuiMessage.Line> chatLines = event.getChatLines();
 		if(chatLines.isEmpty())
 			return;
 		
-		ChatHud chat = MC.inGameHud.getChatHud();
 		int maxTextLength =
-			MathHelper.floor(chat.getWidth() / chat.getChatScale());
-		List<OrderedText> newLines = ChatMessages.breakRenderedChatMessageLines(
-			event.getComponent(), maxTextLength, MC.textRenderer);
+			Mth.floor(ChatComponent.getWidth(MC.options.chatWidth().get())
+				/ MC.options.chatScale().get());
+		List<FormattedCharSequence> newLines = ComponentRenderUtils
+			.wrapComponents(event.getComponent(), maxTextLength, MC.font);
 		
 		int spamCounter = 1;
 		int matchingLines = 0;
@@ -135,17 +134,7 @@ public final class AntiSpamHack extends Hack implements ChatInputListener
 		}
 		
 		if(spamCounter > 1)
-		{
-			// Someone, somewhere, is creating a MutableText object with an
-			// immutable List<Text> siblings parameter, which causes the game to
-			// crash when calling append(). So we always have to create a new
-			// MutableText object to avoid that.
-			MutableText oldText = (MutableText)event.getComponent();
-			MutableText newText = MutableText.of(oldText.getContent());
-			newText.setStyle(oldText.getStyle());
-			oldText.getSiblings().forEach(newText::append);
-			
-			event.setComponent(newText.append(" [x" + spamCounter + "]"));
-		}
+			event.setComponent(
+				event.getComponent().copy().append(" [x" + spamCounter + "]"));
 	}
 }

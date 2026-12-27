@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.Minecraft;
 import net.wurstclient.altmanager.AltManager;
 import net.wurstclient.altmanager.Encryption;
 import net.wurstclient.analytics.PlausibleAnalytics;
@@ -26,20 +26,18 @@ import net.wurstclient.event.EventManager;
 import net.wurstclient.events.ChatOutputListener;
 import net.wurstclient.events.GUIRenderListener;
 import net.wurstclient.events.KeyPressListener;
-import net.wurstclient.events.PostMotionListener;
-import net.wurstclient.events.PreMotionListener;
+import net.wurstclient.events.MouseButtonPressListener;
 import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.Hack;
 import net.wurstclient.hack.HackList;
 import net.wurstclient.hud.IngameHUD;
 import net.wurstclient.keybinds.KeybindList;
 import net.wurstclient.keybinds.KeybindProcessor;
-import net.wurstclient.mixinterface.IMinecraftClient;
+import net.wurstclient.mixinterface.IMinecraft;
 import net.wurstclient.navigator.Navigator;
 import net.wurstclient.other_feature.OtfList;
 import net.wurstclient.other_feature.OtherFeature;
 import net.wurstclient.settings.SettingsFile;
-import net.wurstclient.update.ProblematicResourcePackDetector;
 import net.wurstclient.update.WurstUpdater;
 import net.wurstclient.util.json.JsonException;
 
@@ -47,11 +45,11 @@ public enum WurstClient
 {
 	INSTANCE;
 	
-	public static MinecraftClient MC;
-	public static IMinecraftClient IMC;
+	public static Minecraft MC;
+	public static IMinecraft IMC;
 	
-	public static final String VERSION = "7.50.1";
-	public static final String MC_VERSION = "1.21.8";
+	public static final String VERSION = "7.58";
+	public static final String MC_VERSION = "26.4";
 	
 	private PlausibleAnalytics plausible;
 	private EventManager eventManager;
@@ -73,15 +71,14 @@ public enum WurstClient
 	private boolean enabled = true;
 	private static boolean guiInitialized;
 	private WurstUpdater updater;
-	private ProblematicResourcePackDetector problematicPackDetector;
 	private Path wurstFolder;
 	
 	public void initialize()
 	{
 		System.out.println("Starting Wurst Client...");
 		
-		MC = MinecraftClient.getInstance();
-		IMC = (IMinecraftClient)MC;
+		MC = Minecraft.getInstance();
+		IMC = (IMinecraft)MC;
 		wurstFolder = createWurstFolder();
 		
 		Path analyticsFile = wurstFolder.resolve("analytics.json");
@@ -124,19 +121,15 @@ public enum WurstClient
 		KeybindProcessor keybindProcessor =
 			new KeybindProcessor(hax, keybinds, cmdProcessor);
 		eventManager.add(KeyPressListener.class, keybindProcessor);
+		eventManager.add(MouseButtonPressListener.class, keybindProcessor);
 		
 		hud = new IngameHUD();
 		eventManager.add(GUIRenderListener.class, hud);
 		
 		rotationFaker = new RotationFaker();
-		eventManager.add(PreMotionListener.class, rotationFaker);
-		eventManager.add(PostMotionListener.class, rotationFaker);
 		
 		updater = new WurstUpdater();
 		eventManager.add(UpdateListener.class, updater);
-		
-		problematicPackDetector = new ProblematicResourcePackDetector();
-		problematicPackDetector.start();
 		
 		Path altsFile = wurstFolder.resolve("alts.encrypted_json");
 		Path encFolder = Encryption.chooseEncryptionFolder();
@@ -145,7 +138,7 @@ public enum WurstClient
 	
 	private Path createWurstFolder()
 	{
-		Path dotMinecraftFolder = MC.runDirectory.toPath().normalize();
+		Path dotMinecraftFolder = MC.gameDirectory.toPath().normalize();
 		Path wurstFolder = dotMinecraftFolder.resolve("wurst");
 		
 		try
@@ -303,11 +296,6 @@ public enum WurstClient
 	public WurstUpdater getUpdater()
 	{
 		return updater;
-	}
-	
-	public ProblematicResourcePackDetector getProblematicPackDetector()
-	{
-		return problematicPackDetector;
 	}
 	
 	public Path getWurstFolder()

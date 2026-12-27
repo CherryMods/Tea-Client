@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -11,38 +11,39 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
-import net.minecraft.block.Block;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.decoration.EndCrystalEntity;
-import net.minecraft.item.Items;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.Hack;
+import net.wurstclient.settings.AttackSwingSetting;
+import net.wurstclient.settings.AttackSwingSetting.AttackSwing;
 import net.wurstclient.settings.CheckboxSetting;
-import net.wurstclient.settings.EnumSetting;
-import net.wurstclient.settings.FacingSetting;
-import net.wurstclient.settings.FacingSetting.Facing;
+import net.wurstclient.settings.FaceTargetSetting;
+import net.wurstclient.settings.FaceTargetSetting.FaceTarget;
+import net.wurstclient.settings.InteractSwingSetting;
+import net.wurstclient.settings.InteractSwingSetting.InteractSwing;
 import net.wurstclient.settings.SliderSetting;
 import net.wurstclient.settings.SliderSetting.ValueDisplay;
-import net.wurstclient.settings.SwingHandSetting;
-import net.wurstclient.settings.SwingHandSetting.SwingHand;
+import net.wurstclient.settings.TakeItemsFromSetting;
+import net.wurstclient.settings.TakeItemsFromSetting.TakeItemsFrom;
 import net.wurstclient.settings.filterlists.CrystalAuraFilterList;
 import net.wurstclient.settings.filterlists.EntityFilterList;
 import net.wurstclient.util.BlockUtils;
-import net.wurstclient.util.FakePlayerEntity;
+import net.wurstclient.util.EntityUtils;
 import net.wurstclient.util.InventoryUtils;
-import net.wurstclient.util.RotationUtils;
 
 @SearchTags({"crystal aura"})
 public final class CrystalAuraHack extends Hack implements UpdateListener
@@ -57,25 +58,23 @@ public final class CrystalAuraHack extends Hack implements UpdateListener
 			+ "When disabled, CrystalAura will only detonate manually placed crystals.",
 		true);
 	
-	private final FacingSetting faceBlocks =
-		FacingSetting.withPacketSpam("Face crystals",
-			"Whether or not CrystalAura should face the correct direction when"
-				+ " placing and left-clicking end crystals.\n\n"
-				+ "Slower but can help with anti-cheat plugins.",
-			Facing.OFF);
-	
 	private final CheckboxSetting checkLOS = new CheckboxSetting(
 		"Check line of sight",
 		"Ensures that you don't reach through blocks when placing or left-clicking end crystals.\n\n"
 			+ "Slower but can help with anti-cheat plugins.",
 		false);
 	
-	private final SwingHandSetting swingHand =
-		new SwingHandSetting(this, SwingHand.CLIENT);
+	private final FaceTargetSetting faceTarget =
+		FaceTargetSetting.withPacketSpam(this, FaceTarget.OFF);
 	
-	private final EnumSetting<TakeItemsFrom> takeItemsFrom =
-		new EnumSetting<>("Take items from", "Where to look for end crystals.",
-			TakeItemsFrom.values(), TakeItemsFrom.INVENTORY);
+	private final AttackSwingSetting attackSwing =
+		new AttackSwingSetting(this, AttackSwing.CLIENT);
+	
+	private final InteractSwingSetting interactSwing =
+		new InteractSwingSetting(this, InteractSwing.CLIENT);
+	
+	private final TakeItemsFromSetting takeItemsFrom =
+		TakeItemsFromSetting.withoutHands(this, TakeItemsFrom.INVENTORY);
 	
 	private final EntityFilterList entityFilters =
 		CrystalAuraFilterList.create();
@@ -87,9 +86,10 @@ public final class CrystalAuraHack extends Hack implements UpdateListener
 		setCategory(Category.COMBAT);
 		addSetting(range);
 		addSetting(autoPlace);
-		addSetting(faceBlocks);
 		addSetting(checkLOS);
-		addSetting(swingHand);
+		addSetting(faceTarget);
+		addSetting(attackSwing);
+		addSetting(interactSwing);
 		addSetting(takeItemsFrom);
 		
 		entityFilters.forEach(this::addSetting);
@@ -133,7 +133,7 @@ public final class CrystalAuraHack extends Hack implements UpdateListener
 			return;
 		
 		if(InventoryUtils.indexOf(Items.END_CRYSTAL,
-			takeItemsFrom.getSelected().maxInvSlot) == -1)
+			takeItemsFrom.getMaxInvSlot()) == -1)
 			return;
 		
 		ArrayList<Entity> targets = getNearbyTargets();
@@ -144,7 +144,6 @@ public final class CrystalAuraHack extends Hack implements UpdateListener
 	{
 		ArrayList<BlockPos> newCrystals = new ArrayList<>();
 		
-		boolean shouldSwing = false;
 		for(Entity target : targets)
 		{
 			ArrayList<BlockPos> freeBlocks = getFreeBlocksNear(target);
@@ -152,16 +151,12 @@ public final class CrystalAuraHack extends Hack implements UpdateListener
 			for(BlockPos pos : freeBlocks)
 				if(placeCrystal(pos))
 				{
-					shouldSwing = true;
 					newCrystals.add(pos);
 					
 					// TODO optional speed limit(?)
 					break;
 				}
 		}
-		
-		if(shouldSwing)
-			swingHand.swing(Hand.MAIN_HAND);
 		
 		return newCrystals;
 	}
@@ -170,38 +165,38 @@ public final class CrystalAuraHack extends Hack implements UpdateListener
 	{
 		for(Entity e : crystals)
 		{
-			faceBlocks.getSelected().face(e.getBoundingBox().getCenter());
-			MC.interactionManager.attackEntity(MC.player, e);
+			faceTarget.face(e.getBoundingBox().getCenter());
+			MC.gameMode.attack(MC.player, e);
 		}
 		
 		if(!crystals.isEmpty())
-			swingHand.swing(Hand.MAIN_HAND);
+			attackSwing.swing();
 	}
 	
 	private boolean placeCrystal(BlockPos pos)
 	{
-		Vec3d eyesPos = RotationUtils.getEyesPos();
-		double rangeSq = Math.pow(range.getValue(), 2);
-		Vec3d posVec = Vec3d.ofCenter(pos);
-		double distanceSqPosVec = eyesPos.squaredDistanceTo(posVec);
+		Vec3 eyesPos = MC.player.getEyePosition();
+		double rangeSq = range.getValueSq();
+		Vec3 posVec = Vec3.atCenterOf(pos);
+		double distanceSqPosVec = eyesPos.distanceToSqr(posVec);
 		
 		for(Direction side : Direction.values())
 		{
-			BlockPos neighbor = pos.offset(side);
+			BlockPos neighbor = pos.relative(side);
 			
 			// check if neighbor can be right clicked
 			if(!isClickableNeighbor(neighbor))
 				continue;
 			
-			Vec3d dirVec = Vec3d.of(side.getVector());
-			Vec3d hitVec = posVec.add(dirVec.multiply(0.5));
+			Vec3 dirVec = Vec3.atLowerCornerOf(side.getUnitVec3i());
+			Vec3 hitVec = posVec.add(dirVec.scale(0.5));
 			
 			// check if hitVec is within range
-			if(eyesPos.squaredDistanceTo(hitVec) > rangeSq)
+			if(eyesPos.distanceToSqr(hitVec) > rangeSq)
 				continue;
 			
 			// check if side is visible (facing away from player)
-			if(distanceSqPosVec > eyesPos.squaredDistanceTo(posVec.add(dirVec)))
+			if(distanceSqPosVec > eyesPos.distanceToSqr(posVec.add(dirVec)))
 				continue;
 			
 			if(checkLOS.isChecked()
@@ -209,15 +204,18 @@ public final class CrystalAuraHack extends Hack implements UpdateListener
 				continue;
 			
 			InventoryUtils.selectItem(Items.END_CRYSTAL,
-				takeItemsFrom.getSelected().maxInvSlot);
+				takeItemsFrom.getMaxInvSlot());
 			if(!MC.player.isHolding(Items.END_CRYSTAL))
 				return false;
 			
-			faceBlocks.getSelected().face(hitVec);
+			faceTarget.face(hitVec);
 			
 			// place block
-			IMC.getInteractionManager().rightClickBlock(neighbor,
-				side.getOpposite(), hitVec);
+			SwingAnimation swingAnimation =
+				MC.player.getMainHandItem().getInteractAnimation();
+			IMC.getGameMode().rightClickBlock(neighbor, side.getOpposite(),
+				hitVec);
+			interactSwing.swing(InteractionHand.MAIN_HAND, swingAnimation);
 			
 			return true;
 		}
@@ -227,39 +225,29 @@ public final class CrystalAuraHack extends Hack implements UpdateListener
 	
 	private ArrayList<Entity> getNearbyCrystals()
 	{
-		ClientPlayerEntity player = MC.player;
-		double rangeSq = Math.pow(range.getValue(), 2);
+		double rangeSq = range.getValueSq();
 		
-		Comparator<Entity> furthestFromPlayer = Comparator
-			.<Entity> comparingDouble(e -> MC.player.squaredDistanceTo(e))
-			.reversed();
+		Comparator<Entity> furthestFromPlayer =
+			Comparator.<Entity> comparingDouble(EntityUtils::distanceToHitboxSq)
+				.reversed();
 		
-		return StreamSupport.stream(MC.world.getEntities().spliterator(), true)
-			.filter(EndCrystalEntity.class::isInstance)
-			.filter(e -> !e.isRemoved())
-			.filter(e -> player.squaredDistanceTo(e) <= rangeSq)
+		return EntityUtils.getAliveEntities(EndCrystal.class)
+			.filter(e -> EntityUtils.distanceToHitboxSq(e) <= rangeSq)
 			.sorted(furthestFromPlayer)
 			.collect(Collectors.toCollection(ArrayList::new));
 	}
 	
 	private ArrayList<Entity> getNearbyTargets()
 	{
-		double rangeSq = Math.pow(range.getValue(), 2);
+		double rangeSq = range.getValueSq();
 		
-		Comparator<Entity> furthestFromPlayer = Comparator
-			.<Entity> comparingDouble(e -> MC.player.squaredDistanceTo(e))
-			.reversed();
+		Comparator<Entity> furthestFromPlayer =
+			Comparator.<Entity> comparingDouble(EntityUtils::distanceToHitboxSq)
+				.reversed();
 		
-		Stream<Entity> stream =
-			StreamSupport.stream(MC.world.getEntities().spliterator(), false)
-				.filter(e -> !e.isRemoved())
-				.filter(e -> e instanceof LivingEntity
-					&& ((LivingEntity)e).getHealth() > 0)
-				.filter(e -> e != MC.player)
-				.filter(e -> !(e instanceof FakePlayerEntity))
-				.filter(
-					e -> !WURST.getFriends().contains(e.getName().getString()))
-				.filter(e -> MC.player.squaredDistanceTo(e) <= rangeSq);
+		Stream<LivingEntity> stream =
+			EntityUtils.getExplosionWorthyAttackableEntities()
+				.filter(e -> EntityUtils.distanceToHitboxSq(e) <= rangeSq);
 		
 		stream = entityFilters.applyTo(stream);
 		
@@ -269,67 +257,45 @@ public final class CrystalAuraHack extends Hack implements UpdateListener
 	
 	private ArrayList<BlockPos> getFreeBlocksNear(Entity target)
 	{
-		Vec3d eyesVec = RotationUtils.getEyesPos().subtract(0.5, 0.5, 0.5);
+		Vec3 eyesVec = MC.player.getEyePosition().subtract(0.5, 0.5, 0.5);
 		double rangeD = range.getValue();
 		double rangeSq = Math.pow(rangeD + 0.5, 2);
 		int rangeI = 2;
 		
-		BlockPos center = target.getBlockPos();
-		BlockPos min = center.add(-rangeI, -rangeI, -rangeI);
-		BlockPos max = center.add(rangeI, rangeI, rangeI);
-		Box targetBB = target.getBoundingBox();
+		BlockPos center = target.blockPosition();
+		BlockPos min = center.offset(-rangeI, -rangeI, -rangeI);
+		BlockPos max = center.offset(rangeI, rangeI, rangeI);
+		AABB targetBB = target.getBoundingBox();
 		
-		Vec3d targetEyesVec =
-			target.getPos().add(0, target.getEyeHeight(target.getPose()), 0);
+		Vec3 targetEyesVec =
+			target.position().add(0, target.getEyeHeight(target.getPose()), 0);
 		
 		Comparator<BlockPos> closestToTarget =
 			Comparator.<BlockPos> comparingDouble(
-				pos -> targetEyesVec.squaredDistanceTo(Vec3d.ofCenter(pos)));
+				pos -> targetEyesVec.distanceToSqr(Vec3.atCenterOf(pos)));
 		
-		return BlockUtils.getAllInBoxStream(min, max)
-			.filter(pos -> eyesVec.squaredDistanceTo(Vec3d.of(pos)) <= rangeSq)
+		return BlockUtils.getAllInBoxStream(min, max).filter(
+			pos -> eyesVec.distanceToSqr(Vec3.atLowerCornerOf(pos)) <= rangeSq)
 			.filter(this::isReplaceable).filter(this::hasCrystalBase)
-			.filter(pos -> !targetBB.intersects(new Box(pos)))
+			.filter(pos -> !targetBB.intersects(new AABB(pos)))
 			.sorted(closestToTarget)
 			.collect(Collectors.toCollection(ArrayList::new));
 	}
 	
 	private boolean isReplaceable(BlockPos pos)
 	{
-		return BlockUtils.getState(pos).isReplaceable();
+		return BlockUtils.getState(pos).canBeReplaced();
 	}
 	
 	private boolean hasCrystalBase(BlockPos pos)
 	{
-		Block block = BlockUtils.getBlock(pos.down());
+		Block block = BlockUtils.getBlock(pos.below());
 		return block == Blocks.BEDROCK || block == Blocks.OBSIDIAN;
 	}
 	
 	private boolean isClickableNeighbor(BlockPos pos)
 	{
 		return BlockUtils.canBeClicked(pos)
-			&& !BlockUtils.getState(pos).isReplaceable();
-	}
-	
-	private enum TakeItemsFrom
-	{
-		HOTBAR("Hotbar", 9),
-		
-		INVENTORY("Inventory", 36);
-		
-		private final String name;
-		private final int maxInvSlot;
-		
-		private TakeItemsFrom(String name, int maxInvSlot)
-		{
-			this.name = name;
-			this.maxInvSlot = maxInvSlot;
-		}
-		
-		@Override
-		public String toString()
-		{
-			return name;
-		}
+			&& !BlockUtils.getState(pos).canBeReplaced();
 	}
 }

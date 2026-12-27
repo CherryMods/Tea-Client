@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -11,12 +11,11 @@ import java.util.ArrayList;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import net.minecraft.world.entity.Avatar;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.events.CameraTransformViewBobbingListener;
@@ -27,10 +26,10 @@ import net.wurstclient.settings.EspBoxSizeSetting;
 import net.wurstclient.settings.EspStyleSetting;
 import net.wurstclient.settings.EspStyleSetting.EspStyle;
 import net.wurstclient.settings.filterlists.EntityFilterList;
+import net.wurstclient.settings.filters.FilterCreativeSetting;
 import net.wurstclient.settings.filters.FilterInvisibleSetting;
 import net.wurstclient.settings.filters.FilterSleepingSetting;
 import net.wurstclient.util.EntityUtils;
-import net.wurstclient.util.FakePlayerEntity;
 import net.wurstclient.util.RenderUtils;
 import net.wurstclient.util.RenderUtils.ColoredBox;
 import net.wurstclient.util.RenderUtils.ColoredPoint;
@@ -46,11 +45,12 @@ public final class PlayerEspHack extends Hack implements UpdateListener,
 		"\u00a7lAccurate\u00a7r mode shows the exact hitbox of each player.\n"
 			+ "\u00a7lFancy\u00a7r mode shows slightly larger boxes that look better.");
 	
-	private final EntityFilterList entityFilters = new EntityFilterList(
-		new FilterSleepingSetting("Won't show sleeping players.", false),
-		new FilterInvisibleSetting("Won't show invisible players.", false));
+	private final EntityFilterList entityFilters =
+		new EntityFilterList(FilterCreativeSetting.genericVision(false),
+			FilterSleepingSetting.genericVision(false),
+			new FilterInvisibleSetting(this, false));
 	
-	private final ArrayList<PlayerEntity> players = new ArrayList<>();
+	private final ArrayList<Avatar> players = new ArrayList<>();
 	
 	public PlayerEspHack()
 	{
@@ -82,10 +82,8 @@ public final class PlayerEspHack extends Hack implements UpdateListener,
 	{
 		players.clear();
 		
-		Stream<AbstractClientPlayerEntity> stream = MC.world.getPlayers()
-			.parallelStream().filter(e -> !e.isRemoved() && e.getHealth() > 0)
-			.filter(e -> e != MC.player)
-			.filter(e -> !(e instanceof FakePlayerEntity))
+		Stream<Avatar> stream = EntityUtils.getAliveEntities(Avatar.class)
+			.filter(EntityUtils.IS_NOT_SELF)
 			.filter(e -> Math.abs(e.getY() - MC.player.getY()) <= 1e6);
 		
 		stream = entityFilters.applyTo(stream);
@@ -102,17 +100,17 @@ public final class PlayerEspHack extends Hack implements UpdateListener,
 	}
 	
 	@Override
-	public void onRender(MatrixStack matrixStack, float partialTicks)
+	public void onRender(PoseStack matrixStack, float partialTicks)
 	{
 		if(style.hasBoxes())
 		{
 			double extraSize = boxSize.getExtraSize() / 2;
 			
 			ArrayList<ColoredBox> boxes = new ArrayList<>(players.size());
-			for(PlayerEntity e : players)
+			for(Avatar e : players)
 			{
-				Box box = EntityUtils.getLerpedBox(e, partialTicks)
-					.offset(0, extraSize, 0).expand(extraSize);
+				AABB box = EntityUtils.getLerpedBox(e, partialTicks)
+					.move(0, extraSize, 0).inflate(extraSize);
 				boxes.add(new ColoredBox(box, getColor(e)));
 			}
 			
@@ -122,9 +120,9 @@ public final class PlayerEspHack extends Hack implements UpdateListener,
 		if(style.hasLines())
 		{
 			ArrayList<ColoredPoint> ends = new ArrayList<>(players.size());
-			for(PlayerEntity e : players)
+			for(Avatar e : players)
 			{
-				Vec3d point =
+				Vec3 point =
 					EntityUtils.getLerpedBox(e, partialTicks).getCenter();
 				ends.add(new ColoredPoint(point, getColor(e)));
 			}
@@ -133,14 +131,14 @@ public final class PlayerEspHack extends Hack implements UpdateListener,
 		}
 	}
 	
-	private int getColor(PlayerEntity e)
+	private int getColor(Avatar e)
 	{
 		if(WURST.getFriends().contains(e.getName().getString()))
 			return 0x800000FF;
 		
 		float f = MC.player.distanceTo(e) / 20F;
-		float r = MathHelper.clamp(2 - f, 0, 1);
-		float g = MathHelper.clamp(f, 0, 1);
+		float r = Math.clamp(2 - f, 0, 1);
+		float g = Math.clamp(f, 0, 1);
 		float[] rgb = {r, g, 0};
 		return RenderUtils.toIntColor(rgb, 0.5F);
 	}

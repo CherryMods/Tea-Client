@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,10 +7,10 @@
  */
 package net.wurstclient.clickgui;
 
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.wurstclient.WurstClient;
 import net.wurstclient.settings.EnumSetting;
 import net.wurstclient.util.RenderUtils;
@@ -18,7 +18,7 @@ import net.wurstclient.util.RenderUtils;
 public final class ComboBoxPopup<T extends Enum<T>> extends Popup
 {
 	private static final ClickGui GUI = WurstClient.INSTANCE.getGui();
-	private static final TextRenderer TR = WurstClient.MC.textRenderer;
+	private static final Font TR = WurstClient.MC.font;
 	
 	private final EnumSetting<T> setting;
 	private final int popupWidth;
@@ -40,7 +40,7 @@ public final class ComboBoxPopup<T extends Enum<T>> extends Popup
 	@Override
 	public void handleMouseClick(int mouseX, int mouseY, int mouseButton)
 	{
-		if(mouseButton != GLFW.GLFW_MOUSE_BUTTON_LEFT)
+		if(mouseButton != InputConstants.MOUSE_BUTTON_LEFT)
 			return;
 		
 		int yi1 = getY() - 11;
@@ -62,7 +62,7 @@ public final class ComboBoxPopup<T extends Enum<T>> extends Popup
 	}
 	
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY)
+	public void render(GuiGraphicsExtractor extractor, int mouseX, int mouseY)
 	{
 		int x1 = getX();
 		int x2 = x1 + getWidth();
@@ -74,7 +74,7 @@ public final class ComboBoxPopup<T extends Enum<T>> extends Popup
 		if(hovering)
 			GUI.setTooltip("");
 		
-		RenderUtils.drawBorder2D(context, x1, y1, x2, y2,
+		RenderUtils.drawBorder2D(extractor, x1, y1, x2, y2,
 			RenderUtils.toIntColor(GUI.getAcColor(), 0.5F));
 		
 		int yi1 = y1 - 11;
@@ -87,13 +87,12 @@ public final class ComboBoxPopup<T extends Enum<T>> extends Popup
 			int yi2 = yi1 + 11;
 			
 			boolean hValue = hovering && mouseY >= yi1 && mouseY < yi2;
-			context.fill(x1, yi1, x2, yi2, RenderUtils.toIntColor(
+			extractor.fill(x1, yi1, x2, yi2, RenderUtils.toIntColor(
 				GUI.getBgColor(), GUI.getOpacity() * (hValue ? 1.5F : 1)));
 			
-			context.state.goUpLayer();
-			context.drawText(TR, value.toString(), x1 + 2, yi1 + 2,
+			extractor.guiRenderState.up();
+			extractor.text(TR, value.toString(), x1 + 2, yi1 + 2,
 				GUI.getTxtColor(), false);
-			context.state.goDownLayer();
 		}
 	}
 	

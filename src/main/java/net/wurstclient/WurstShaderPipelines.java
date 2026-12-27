@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,15 +7,16 @@
  */
 package net.wurstclient;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderPipeline.Snippet;
-import com.mojang.blaze3d.platform.DepthTestFunction;
-import com.mojang.blaze3d.vertex.VertexFormat.DrawMode;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.render.VertexFormats;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.resources.Identifier;
 
 public enum WurstShaderPipelines
 {
@@ -24,77 +25,68 @@ public enum WurstShaderPipelines
 	/**
 	 * Similar to the RENDERTYPE_LINES Snippet, but without fog.
 	 */
-	public static final Snippet FOGLESS_LINES_SNIPPET = RenderPipeline
-		.builder(RenderPipelines.TRANSFORMS_PROJECTION_FOG_SNIPPET,
-			RenderPipelines.GLOBALS_SNIPPET)
-		.withVertexShader(Identifier.of("wurst:core/fogless_lines"))
-		.withFragmentShader(Identifier.of("wurst:core/fogless_lines"))
-		.withBlend(BlendFunction.TRANSLUCENT).withCull(false)
-		.withVertexFormat(VertexFormats.POSITION_COLOR_NORMAL, DrawMode.LINES)
-		.buildSnippet();
+	public static final Snippet FOGLESS_LINES_SNIPPET = RenderPipeline.builder()
+		.withBindGroupLayout(BindGroupLayouts.GLOBALS)
+		.withBindGroupLayout(BindGroupLayouts.PROJECTION)
+		.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+		.withVertexShader(Identifier.parse("wurst:core/fogless_lines"))
+		.withFragmentShader(Identifier.parse("wurst:core/fogless_lines"))
+		.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+		.withCull(false)
+		.withVertexBinding(0,
+			DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH)
+		.withPrimitiveTopology(PrimitiveTopology.LINES).buildSnippet();
 	
 	/**
 	 * Similar to the LINES ShaderPipeline, but with no fog.
 	 */
-	public static final RenderPipeline DEPTH_TEST_LINES =
-		RenderPipelines.register(RenderPipeline.builder(FOGLESS_LINES_SNIPPET)
-			.withLocation(
-				Identifier.of("wurst:pipeline/wurst_depth_test_lines"))
-			.build());
+	public static final RenderPipeline DEPTH_TEST_LINES = RenderPipeline
+		.builder(FOGLESS_LINES_SNIPPET)
+		.withLocation(Identifier.parse("wurst:pipeline/wurst_depth_test_lines"))
+		.withDepthStencilState(DepthStencilState.DEFAULT).build();
 	
 	/**
 	 * Similar to the LINES ShaderPipeline, but with no depth test or fog.
 	 */
 	public static final RenderPipeline ESP_LINES =
-		RenderPipelines.register(RenderPipeline.builder(FOGLESS_LINES_SNIPPET)
-			.withLocation(Identifier.of("wurst:pipeline/wurst_esp_lines"))
-			.withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST).build());
+		RenderPipeline.builder(FOGLESS_LINES_SNIPPET)
+			.withLocation(Identifier.parse("wurst:pipeline/wurst_esp_lines"))
+			.build();
 	
-	/**
-	 * Similar to the LINE_STRIP ShaderPipeline, but with no fog.
-	 */
-	public static final RenderPipeline DEPTH_TEST_LINE_STRIP =
-		RenderPipelines.register(RenderPipeline.builder(FOGLESS_LINES_SNIPPET)
-			.withLocation(
-				Identifier.of("wurst:pipeline/wurst_depth_test_line_strip"))
-			.withVertexFormat(VertexFormats.POSITION_COLOR_NORMAL,
-				DrawMode.LINE_STRIP)
-			.build());
-	
-	/**
-	 * Similar to the LINE_STRIP ShaderPipeline, but with no depth test or fog.
-	 */
-	public static final RenderPipeline ESP_LINE_STRIP =
-		RenderPipelines.register(RenderPipeline.builder(FOGLESS_LINES_SNIPPET)
-			.withLocation(Identifier.of("wurst:pipeline/wurst_esp_line_strip"))
-			.withVertexFormat(VertexFormats.POSITION_COLOR_NORMAL,
-				DrawMode.LINE_STRIP)
-			.withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST).build());
+	private static final Snippet QUADS_SNIPPET = RenderPipeline.builder()
+		.withBindGroupLayout(BindGroupLayouts.GLOBALS)
+		.withBindGroupLayout(BindGroupLayouts.PROJECTION)
+		.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+		.withVertexShader("core/position_color")
+		.withFragmentShader("core/position_color")
+		.withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+		.withVertexBinding(0, DefaultVertexFormat.POSITION_COLOR)
+		.withPrimitiveTopology(PrimitiveTopology.QUADS).buildSnippet();
 	
 	/**
 	 * Similar to the DEBUG_QUADS ShaderPipeline, but with culling enabled.
 	 */
-	public static final RenderPipeline QUADS = RenderPipelines
-		.register(RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-			.withLocation(Identifier.of("wurst:pipeline/wurst_quads"))
-			.withDepthTestFunction(DepthTestFunction.LEQUAL_DEPTH_TEST)
-			.build());
+	public static final RenderPipeline QUADS =
+		RenderPipeline.builder(QUADS_SNIPPET)
+			.withLocation(Identifier.parse("wurst:pipeline/wurst_quads"))
+			.withDepthStencilState(DepthStencilState.DEFAULT).withCull(true)
+			.build();
 	
 	/**
 	 * Similar to the DEBUG_QUADS ShaderPipeline, but with culling enabled
 	 * and no depth test.
 	 */
-	public static final RenderPipeline ESP_QUADS = RenderPipelines
-		.register(RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-			.withLocation(Identifier.of("wurst:pipeline/wurst_esp_quads"))
-			.withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST).build());
+	public static final RenderPipeline ESP_QUADS =
+		RenderPipeline.builder(QUADS_SNIPPET)
+			.withLocation(Identifier.parse("wurst:pipeline/wurst_esp_quads"))
+			.withCull(true).build();
 	
 	/**
 	 * Similar to the DEBUG_QUADS ShaderPipeline, but with no depth test.
 	 */
-	public static final RenderPipeline ESP_QUADS_NO_CULLING = RenderPipelines
-		.register(RenderPipeline.builder(RenderPipelines.POSITION_COLOR_SNIPPET)
-			.withLocation(Identifier.of("wurst:pipeline/wurst_esp_quads"))
-			.withCull(false)
-			.withDepthTestFunction(DepthTestFunction.NO_DEPTH_TEST).build());
+	public static final RenderPipeline ESP_QUADS_NO_CULLING =
+		RenderPipeline.builder(QUADS_SNIPPET)
+			.withLocation(
+				Identifier.parse("wurst:pipeline/wurst_esp_quads_no_culling"))
+			.withCull(false).build();
 }

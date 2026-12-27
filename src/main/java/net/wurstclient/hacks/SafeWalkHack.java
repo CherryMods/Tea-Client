@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,12 +7,12 @@
  */
 package net.wurstclient.hacks;
 
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.util.math.Box;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.phys.AABB;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.hack.Hack;
-import net.wurstclient.mixinterface.IKeyBinding;
+import net.wurstclient.mixinterface.IKeyMapping;
 import net.wurstclient.settings.CheckboxSetting;
 import net.wurstclient.settings.SliderSetting;
 import net.wurstclient.settings.SliderSetting.ValueDisplay;
@@ -54,11 +54,11 @@ public final class SafeWalkHack extends Hack
 			setSneaking(false);
 	}
 	
-	public void onClipAtLedge(boolean clipping)
+	public void onMaybeBackOffFromEdge(boolean backingOff)
 	{
-		ClientPlayerEntity player = MC.player;
+		LocalPlayer player = MC.player;
 		
-		if(!isEnabled() || !sneak.isChecked() || !player.isOnGround())
+		if(!isEnabled() || !sneak.isChecked() || !player.onGround())
 		{
 			if(sneaking)
 				setSneaking(false);
@@ -66,27 +66,25 @@ public final class SafeWalkHack extends Hack
 			return;
 		}
 		
-		Box box = player.getBoundingBox();
-		Box adjustedBox = box.stretch(0, -player.getStepHeight(), 0)
-			.expand(-edgeDistance.getValue(), 0, -edgeDistance.getValue());
+		AABB box = player.getBoundingBox();
+		AABB adjustedBox = box.expandTowards(0, -player.maxUpStep(), 0)
+			.inflate(-edgeDistance.getValue(), 0, -edgeDistance.getValue());
 		
-		if(MC.world.isSpaceEmpty(player, adjustedBox))
-			clipping = true;
+		if(MC.level.noCollision(player, adjustedBox))
+			backingOff = true;
 		
-		setSneaking(clipping);
+		setSneaking(backingOff);
 	}
 	
 	private void setSneaking(boolean sneaking)
 	{
-		IKeyBinding sneakKey = IKeyBinding.get(MC.options.sneakKey);
+		IKeyMapping sneakKey = IKeyMapping.get(MC.options.keyShift);
 		
 		if(sneaking)
-			sneakKey.setPressed(true);
+			sneakKey.setDown(true);
 		else
-			sneakKey.resetPressedState();
+			sneakKey.resetDownState();
 		
 		this.sneaking = sneaking;
 	}
-	
-	// See ClientPlayerEntityMixin
 }

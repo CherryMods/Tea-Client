@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,30 +7,31 @@
  */
 package net.wurstclient.options;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import java.util.function.Consumer;
 
-import org.lwjgl.glfw.GLFW;
-
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.Drawable;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.text.Text;
-import net.minecraft.util.Colors;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Renderable;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.CommonColors;
 
 public final class EnterProfileNameScreen extends Screen
 {
 	private final Screen prevScreen;
 	private final Consumer<String> callback;
 	
-	private TextFieldWidget valueField;
-	private ButtonWidget doneButton;
+	private EditBox valueField;
+	private Button doneButton;
 	
 	public EnterProfileNameScreen(Screen prevScreen, Consumer<String> callback)
 	{
-		super(Text.literal(""));
+		super(Component.literal(""));
 		this.prevScreen = prevScreen;
 		this.callback = callback;
 	}
@@ -42,62 +43,61 @@ public final class EnterProfileNameScreen extends Screen
 		int y1 = 60;
 		int y2 = height / 3 * 2;
 		
-		TextRenderer tr = client.textRenderer;
+		Font tr = minecraft.font;
 		
-		valueField = new TextFieldWidget(tr, x1, y1, 200, 20, Text.literal(""));
-		valueField.setText("");
-		valueField.setSelectionStart(0);
+		valueField = new EditBox(tr, x1, y1, 200, 20, Component.literal(""));
+		valueField.setValue("");
+		valueField.setCursorPosition(0);
 		
-		addSelectableChild(valueField);
+		addWidget(valueField);
 		setFocused(valueField);
 		valueField.setFocused(true);
 		
-		doneButton = ButtonWidget.builder(Text.literal("Done"), b -> done())
-			.dimensions(x1, y2, 200, 20).build();
-		addDrawableChild(doneButton);
+		doneButton = Button.builder(Component.literal("Done"), b -> done())
+			.bounds(x1, y2, 200, 20).build();
+		addRenderableWidget(doneButton);
 	}
 	
 	private void done()
 	{
-		String value = valueField.getText();
+		String value = valueField.getValue();
 		if(!value.isEmpty())
 			callback.accept(value);
 		
-		client.setScreen(prevScreen);
+		minecraft.gui.setScreen(prevScreen);
 	}
 	
 	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int int_3)
+	public boolean keyPressed(KeyEvent context)
 	{
-		switch(keyCode)
+		switch(context.key())
 		{
-			case GLFW.GLFW_KEY_ENTER:
+			case InputConstants.KEY_RETURN:
 			done();
 			break;
 			
-			case GLFW.GLFW_KEY_ESCAPE:
-			client.setScreen(prevScreen);
+			case InputConstants.KEY_ESCAPE:
+			minecraft.gui.setScreen(prevScreen);
 			break;
 		}
 		
-		return super.keyPressed(keyCode, scanCode, int_3);
+		return super.keyPressed(context);
 	}
 	
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY,
-		float partialTicks)
+	public void extractRenderState(GuiGraphicsExtractor extractor)
 	{
-		context.drawCenteredTextWithShadow(client.textRenderer,
-			"Name your new profile", width / 2, 20, Colors.WHITE);
+		extractor.centeredText(minecraft.font, "Name your new profile",
+			width / 2, 20, CommonColors.WHITE);
 		
-		valueField.render(context, mouseX, mouseY, partialTicks);
+		valueField.extractRenderState(extractor);
 		
-		for(Drawable drawable : drawables)
-			drawable.render(context, mouseX, mouseY, partialTicks);
+		for(Renderable drawable : renderables)
+			drawable.extractRenderState(extractor);
 	}
 	
 	@Override
-	public boolean shouldPause()
+	public boolean isPauseScreen()
 	{
 		return false;
 	}

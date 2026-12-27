@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -35,20 +35,5 @@ public enum MathUtils
 		{
 			return false;
 		}
-	}
-	
-	public static int clamp(int num, int min, int max)
-	{
-		return num < min ? min : num > max ? max : num;
-	}
-	
-	public static float clamp(float num, float min, float max)
-	{
-		return num < min ? min : num > max ? max : num;
-	}
-	
-	public static double clamp(double num, double min, double max)
-	{
-		return num < min ? min : num > max ? max : num;
 	}
 }

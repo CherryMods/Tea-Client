@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -11,11 +11,11 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.stream.Stream;
 
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.ai.PathFinder;
@@ -27,12 +27,12 @@ import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.DontSaveState;
 import net.wurstclient.hack.Hack;
 import net.wurstclient.settings.AttackSpeedSliderSetting;
+import net.wurstclient.settings.AttackSwingSetting;
+import net.wurstclient.settings.AttackSwingSetting.AttackSwing;
 import net.wurstclient.settings.CheckboxSetting;
 import net.wurstclient.settings.PauseAttackOnContainersSetting;
 import net.wurstclient.settings.SliderSetting;
 import net.wurstclient.settings.SliderSetting.ValueDisplay;
-import net.wurstclient.settings.SwingHandSetting;
-import net.wurstclient.settings.SwingHandSetting.SwingHand;
 import net.wurstclient.settings.filterlists.EntityFilterList;
 import net.wurstclient.util.EntityUtils;
 
@@ -47,8 +47,8 @@ public final class FightBotHack extends Hack
 	private final AttackSpeedSliderSetting speed =
 		new AttackSpeedSliderSetting();
 	
-	private final SwingHandSetting swingHand = new SwingHandSetting(
-		SwingHandSetting.genericCombatDescription(this), SwingHand.CLIENT);
+	private final AttackSwingSetting attackSwing = new AttackSwingSetting(
+		AttackSwingSetting.genericCombatDescription(this), AttackSwing.CLIENT);
 	
 	private final SliderSetting distance = new SliderSetting("Distance",
 		"How closely to follow the target.\n"
@@ -62,7 +62,7 @@ public final class FightBotHack extends Hack
 		new PauseAttackOnContainersSetting(true);
 	
 	private final EntityFilterList entityFilters =
-		EntityFilterList.genericCombat();
+		EntityFilterList.genericMeleeCombat();
 	
 	private EntityPathFinder pathFinder;
 	private PathProcessor processor;
@@ -75,7 +75,7 @@ public final class FightBotHack extends Hack
 		setCategory(Category.COMBAT);
 		addSetting(range);
 		addSetting(speed);
-		addSetting(swingHand);
+		addSetting(attackSwing);
 		addSetting(distance);
 		addSetting(useAi);
 		addSetting(pauseOnContainers);
@@ -127,12 +127,11 @@ public final class FightBotHack extends Hack
 			return;
 		
 		// set entity
-		Stream<Entity> stream = EntityUtils.getAttackableEntities();
+		Stream<Entity> stream = EntityUtils.getMeleeAttackableEntities();
 		stream = entityFilters.applyTo(stream);
 		
 		Entity entity = stream
-			.min(
-				Comparator.comparingDouble(e -> MC.player.squaredDistanceTo(e)))
+			.min(Comparator.comparingDouble(EntityUtils::distanceToHitboxSq))
 			.orElse(null);
 		if(entity == null)
 			return;
@@ -171,34 +170,34 @@ public final class FightBotHack extends Hack
 		}else
 		{
 			// jump if necessary
-			if(MC.player.horizontalCollision && MC.player.isOnGround())
-				MC.player.jump();
+			if(MC.player.horizontalCollision && MC.player.onGround())
+				MC.player.jumpFromGround();
 			
 			// swim up if necessary
-			if(MC.player.isTouchingWater() && MC.player.getY() < entity.getY())
-				MC.player.addVelocity(0, 0.04, 0);
+			if(MC.player.isInWater() && MC.player.getY() < entity.getY())
+				MC.player.push(0, 0.04, 0);
 			
 			// control height if flying
-			if(!MC.player.isOnGround()
+			if(!MC.player.onGround()
 				&& (MC.player.getAbilities().flying
 					|| WURST.getHax().flightHack.isEnabled())
-				&& MC.player.squaredDistanceTo(entity.getX(), MC.player.getY(),
-					entity.getZ()) <= MC.player.squaredDistanceTo(
-						MC.player.getX(), entity.getY(), MC.player.getZ()))
+				&& MC.player.distanceToSqr(entity.getX(), MC.player.getY(),
+					entity.getZ()) <= MC.player.distanceToSqr(MC.player.getX(),
+						entity.getY(), MC.player.getZ()))
 			{
 				if(MC.player.getY() > entity.getY() + 1D)
-					MC.options.sneakKey.setPressed(true);
+					MC.options.keyShift.setDown(true);
 				else if(MC.player.getY() < entity.getY() - 1D)
-					MC.options.jumpKey.setPressed(true);
+					MC.options.keyJump.setDown(true);
 			}else
 			{
-				MC.options.sneakKey.setPressed(false);
-				MC.options.jumpKey.setPressed(false);
+				MC.options.keyShift.setDown(false);
+				MC.options.keyJump.setDown(false);
 			}
 			
 			// follow entity
-			MC.options.forwardKey.setPressed(
-				MC.player.distanceTo(entity) > distance.getValueF());
+			MC.options.keyUp
+				.setDown(MC.player.distanceTo(entity) > distance.getValueF());
 			WURST.getRotationFaker()
 				.faceVectorClient(entity.getBoundingBox().getCenter());
 		}
@@ -208,17 +207,17 @@ public final class FightBotHack extends Hack
 			return;
 		
 		// check range
-		if(MC.player.squaredDistanceTo(entity) > Math.pow(range.getValue(), 2))
+		if(EntityUtils.distanceToHitboxSq(entity) > range.getValueSq())
 			return;
 		
 		// attack entity
-		MC.interactionManager.attackEntity(MC.player, entity);
-		swingHand.swing(Hand.MAIN_HAND);
+		MC.gameMode.attack(MC.player, entity);
+		attackSwing.swing();
 		speed.resetTimer();
 	}
 	
 	@Override
-	public void onRender(MatrixStack matrixStack, float partialTicks)
+	public void onRender(PoseStack matrixStack, float partialTicks)
 	{
 		PathCmd pathCmd = WURST.getCmds().pathCmd;
 		pathFinder.renderPath(matrixStack, pathCmd.isDebugMode(),
@@ -231,7 +230,7 @@ public final class FightBotHack extends Hack
 		
 		public EntityPathFinder(Entity entity)
 		{
-			super(BlockPos.ofFloored(entity.getPos()));
+			super(BlockPos.containing(entity.position()));
 			this.entity = entity;
 			setThinkTime(1);
 		}
@@ -240,8 +239,8 @@ public final class FightBotHack extends Hack
 		protected boolean checkDone()
 		{
 			return done =
-				entity.squaredDistanceTo(Vec3d.ofCenter(current)) <= Math
-					.pow(distance.getValue(), 2);
+				entity.distanceToSqr(Vec3.atCenterOf(current)) <= distance
+					.getValueSq();
 		}
 		
 		@Override

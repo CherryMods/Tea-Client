@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,7 +7,7 @@
  */
 package net.wurstclient.hacks;
 
-import net.minecraft.client.network.ClientPlayerEntity;
+import net.minecraft.client.player.LocalPlayer;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.events.UpdateListener;
@@ -37,15 +37,18 @@ public final class AutoSwimHack extends Hack implements UpdateListener
 	@Override
 	public void onUpdate()
 	{
-		ClientPlayerEntity player = MC.player;
+		LocalPlayer player = MC.player;
 		
-		if(player.horizontalCollision || player.isSneaking())
+		if(player.horizontalCollision || player.isShiftKeyDown())
 			return;
 		
-		if(!player.isTouchingWater())
+		if(player.getAbilities().flying || !player.isInWater())
 			return;
 		
-		if(player.forwardSpeed > 0)
+		if(!player.isSwimming() && !player.isUnderWater())
+			return;
+		
+		if(player.zza > 0)
 			player.setSprinting(true);
 	}
 }

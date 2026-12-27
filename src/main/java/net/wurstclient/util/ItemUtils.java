@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -9,29 +9,29 @@ package net.wurstclient.util;
 
 import java.util.OptionalDouble;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.component.DataComponentTypes;
-import net.minecraft.component.type.AttributeModifiersComponent;
-import net.minecraft.component.type.EquippableComponent;
-import net.minecraft.component.type.PotionContentsComponent;
-import net.minecraft.entity.EquipmentSlot;
-import net.minecraft.entity.attribute.EntityAttribute;
-import net.minecraft.entity.attribute.EntityAttributes;
-import net.minecraft.entity.effect.StatusEffect;
-import net.minecraft.entity.effect.StatusEffectInstance;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.InvalidIdentifierException;
+import net.minecraft.IdentifierException;
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.Holder;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.item.equipment.Equippable;
 import net.wurstclient.WurstClient;
 
 public enum ItemUtils
 {
 	;
 	
-	private static final MinecraftClient MC = WurstClient.MC;
+	private static final Minecraft MC = WurstClient.MC;
 	
 	/**
 	 * @param nameOrId
@@ -46,8 +46,8 @@ public enum ItemUtils
 			// There is no getOptionalValue() for raw IDs, so this detects when
 			// the registry defaults and returns null instead
 			int id = Integer.parseInt(nameOrId);
-			Item item = Registries.ITEM.get(id);
-			if(id != 0 && Registries.ITEM.getRawId(item) == 0)
+			Item item = BuiltInRegistries.ITEM.byId(id);
+			if(id != 0 && BuiltInRegistries.ITEM.getId(item) == 0)
 				return null;
 			
 			return item;
@@ -57,95 +57,68 @@ public enum ItemUtils
 		{
 			// getOptionalValue() returns null instead of Items.AIR if the
 			// requested item doesn't exist
-			return Registries.ITEM.getOptionalValue(Identifier.of(nameOrId))
-				.orElse(null);
+			return BuiltInRegistries.ITEM
+				.getOptional(Identifier.parse(nameOrId)).orElse(null);
 			
-		}catch(InvalidIdentifierException e)
+		}catch(IdentifierException e)
 		{
 			return null;
 		}
 	}
 	
-	// TODO: Update AutoSword to use calculateModifiedAttribute() instead,
-	// then remove this method.
-	public static OptionalDouble getAttribute(Item item,
-		RegistryEntry<EntityAttribute> attribute)
+	public static OptionalDouble calculateModifiedAttribute(ItemStack stack,
+		Holder<Attribute> attribute, EquipmentSlot slot)
 	{
-		return item.getComponents()
-			.getOrDefault(DataComponentTypes.ATTRIBUTE_MODIFIERS,
-				AttributeModifiersComponent.DEFAULT)
-			.modifiers().stream()
-			.filter(modifier -> modifier.attribute() == attribute)
-			.mapToDouble(modifier -> modifier.modifier().value()).findFirst();
-	}
-	
-	public static double calculateModifiedAttribute(Item item,
-		RegistryEntry<EntityAttribute> attribute, double base,
-		EquipmentSlot slot)
-	{
-		AttributeModifiersComponent modifiers = item.getComponents()
-			.getOrDefault(DataComponentTypes.ATTRIBUTE_MODIFIERS,
-				AttributeModifiersComponent.DEFAULT);
+		AttributeInstance instance =
+			new AttributeInstance(attribute, ignored -> {});
+		instance.setBaseValue(MC.player.getAttributeBaseValue(attribute));
 		
-		double result = base;
-		for(AttributeModifiersComponent.Entry entry : modifiers.modifiers())
-		{
-			if(entry.attribute() != attribute || !entry.slot().matches(slot))
-				continue;
+		stack.forEachModifier(slot, (modifierAttribute, modifier) -> {
+			if(modifierAttribute != attribute)
+				return;
 			
-			double value = entry.modifier().value();
-			result += switch(entry.modifier().operation())
-			{
-				case ADD_VALUE -> value;
-				case ADD_MULTIPLIED_BASE -> value * base;
-				case ADD_MULTIPLIED_TOTAL -> value * result;
-			};
-		}
+			instance.removeModifier(modifier.id());
+			instance.addTransientModifier(modifier);
+		});
 		
-		return result;
+		return instance.getModifiers().isEmpty() ? OptionalDouble.empty()
+			: OptionalDouble.of(instance.getValue());
 	}
 	
-	public static double getArmorAttribute(Item item,
-		RegistryEntry<EntityAttribute> attribute)
+	public static OptionalDouble getArmorAttribute(ItemStack stack,
+		Holder<Attribute> attribute)
 	{
-		EquippableComponent equippable =
-			item.getComponents().get(DataComponentTypes.EQUIPPABLE);
-		
-		double base = MC.player.getAttributeBaseValue(attribute);
+		Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
 		if(equippable == null)
-			return base;
+			return OptionalDouble.empty();
 		
-		return calculateModifiedAttribute(item, attribute, base,
-			equippable.slot());
+		return calculateModifiedAttribute(stack, attribute, equippable.slot());
 	}
 	
-	public static double getArmorPoints(Item item)
+	public static OptionalDouble getArmorPoints(ItemStack stack)
 	{
-		return getArmorAttribute(item, EntityAttributes.ARMOR);
+		return getArmorAttribute(stack, Attributes.ARMOR);
 	}
 	
-	public static double getToughness(Item item)
+	public static OptionalDouble getToughness(ItemStack stack)
 	{
-		return getArmorAttribute(item, EntityAttributes.ARMOR_TOUGHNESS);
+		return getArmorAttribute(stack, Attributes.ARMOR_TOUGHNESS);
 	}
 	
-	public static EquipmentSlot getArmorSlot(Item item)
+	public static EquipmentSlot getArmorSlot(ItemStack stack)
 	{
-		EquippableComponent equippable =
-			item.getComponents().get(DataComponentTypes.EQUIPPABLE);
+		Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
 		
 		return equippable != null ? equippable.slot() : null;
 	}
 	
-	public static boolean hasEffect(ItemStack stack,
-		RegistryEntry<StatusEffect> effect)
+	public static boolean hasEffect(ItemStack stack, Holder<MobEffect> effect)
 	{
-		PotionContentsComponent potionContents = stack.getComponents()
-			.getOrDefault(DataComponentTypes.POTION_CONTENTS,
-				PotionContentsComponent.DEFAULT);
+		PotionContents potionContents = stack.getComponents()
+			.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
 		
-		for(StatusEffectInstance effectInstance : potionContents.getEffects())
-			if(effectInstance.getEffectType() == effect)
+		for(MobEffectInstance effectInstance : potionContents.getAllEffects())
+			if(effectInstance.getEffect() == effect)
 				return true;
 			
 		return false;

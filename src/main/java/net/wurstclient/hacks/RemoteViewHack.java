@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -8,174 +8,159 @@
 package net.wurstclient.hacks;
 
 import java.util.Comparator;
+import java.util.List;
 import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Interaction;
+import net.minecraft.world.entity.LivingEntity;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
-import net.wurstclient.events.PacketOutputListener;
 import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.DontSaveState;
 import net.wurstclient.hack.Hack;
+import net.wurstclient.settings.CheckboxSetting;
+import net.wurstclient.settings.InteractFromSetting;
+import net.wurstclient.settings.InteractFromSetting.InteractFrom;
 import net.wurstclient.settings.filterlists.EntityFilterList;
 import net.wurstclient.settings.filterlists.RemoteViewFilterList;
 import net.wurstclient.util.ChatUtils;
-import net.wurstclient.util.FakePlayerEntity;
+import net.wurstclient.util.EntityUtils;
 
 @SearchTags({"remote view"})
 @DontSaveState
-public final class RemoteViewHack extends Hack
-	implements UpdateListener, PacketOutputListener
+public final class RemoteViewHack extends Hack implements UpdateListener
 {
+	private final InteractFromSetting interactFrom =
+		new InteractFromSetting(this, InteractFrom.CAMERA);
+	
+	private final CheckboxSetting hideHand = new CheckboxSetting("Hide hand",
+		"description.wurst.setting.remoteview.hide_hand", true);
+	
 	private final EntityFilterList entityFilters =
 		RemoteViewFilterList.create();
 	
-	private Entity entity = null;
-	private boolean wasInvisible;
-	
-	private FakePlayerEntity fakePlayer;
+	private Entity entity;
 	
 	public RemoteViewHack()
 	{
 		super("RemoteView");
 		setCategory(Category.RENDER);
+		addSetting(interactFrom);
+		addSetting(hideHand);
 		entityFilters.forEach(this::addSetting);
 	}
 	
 	@Override
 	protected void onEnable()
 	{
-		// find entity if not already set
+		// Find entity if not already set
 		if(entity == null)
 		{
-			Stream<Entity> stream = StreamSupport
-				.stream(MC.world.getEntities().spliterator(), true)
-				.filter(LivingEntity.class::isInstance)
+			Stream<Entity> stream = EntityUtils.getAliveEntities()
 				.filter(
-					e -> !e.isRemoved() && ((LivingEntity)e).getHealth() > 0)
-				.filter(e -> e != MC.player)
-				.filter(e -> !(e instanceof FakePlayerEntity));
+					e -> e instanceof LivingEntity || e instanceof Interaction)
+				.filter(EntityUtils.IS_NOT_SELF);
 			
 			stream = entityFilters.applyTo(stream);
 			
 			entity = stream
-				.min(Comparator
-					.comparingDouble(e -> MC.player.squaredDistanceTo(e)))
+				.min(
+					Comparator.comparingDouble(EntityUtils::distanceToHitboxSq))
 				.orElse(null);
-			
-			// check if entity was found
-			if(entity == null)
-			{
-				ChatUtils.error("Could not find a valid entity.");
-				setEnabled(false);
-				return;
-			}
 		}
 		
-		// save old data
-		wasInvisible = entity.isInvisible();
+		// Check if entity was found and is still valid
+		if(!isEntityValid())
+		{
+			entity = null;
+			ChatUtils.error("Could not find a valid entity.");
+			setEnabled(false);
+			return;
+		}
 		
-		// enable NoClip
-		MC.player.noClip = true;
+		WURST.getHax().freecamHack.setEnabled(false);
 		
-		// spawn fake player
-		fakePlayer = new FakePlayerEntity();
-		
-		// success message
+		MC.setCameraEntity(entity);
 		ChatUtils.message("Now viewing " + entity.getName().getString() + ".");
 		
-		// add listener
 		EVENTS.add(UpdateListener.class, this);
-		EVENTS.add(PacketOutputListener.class, this);
 	}
 	
 	@Override
 	protected void onDisable()
 	{
-		// remove listener
 		EVENTS.remove(UpdateListener.class, this);
-		EVENTS.remove(PacketOutputListener.class, this);
 		
-		// reset entity
-		if(entity != null)
-		{
-			ChatUtils.message(
-				"No longer viewing " + entity.getName().getString() + ".");
-			entity.setInvisible(wasInvisible);
-			entity = null;
-		}
+		if(entity == null)
+			return;
 		
-		// disable NoClip
-		MC.player.noClip = false;
+		ChatUtils
+			.message("No longer viewing " + entity.getName().getString() + ".");
 		
-		// remove fake player
-		if(fakePlayer != null)
-		{
-			fakePlayer.resetPlayerPosition();
-			fakePlayer.despawn();
-		}
+		if(MC.getCameraEntity() == entity)
+			MC.setCameraEntity(MC.player);
+		
+		entity = null;
 	}
 	
-	public void onToggledByCommand(String viewName)
+	public void onToggledByCommand(String name)
 	{
-		// set entity
-		if(!isEnabled() && viewName != null && !viewName.isEmpty())
+		if(name.isEmpty())
 		{
-			entity = StreamSupport
-				.stream(MC.world.getEntities().spliterator(), false)
-				.filter(LivingEntity.class::isInstance)
-				.filter(
-					e -> !e.isRemoved() && ((LivingEntity)e).getHealth() > 0)
-				.filter(e -> e != MC.player)
-				.filter(e -> !(e instanceof FakePlayerEntity))
-				.filter(e -> viewName.equalsIgnoreCase(e.getName().getString()))
-				.min(Comparator
-					.comparingDouble(e -> MC.player.squaredDistanceTo(e)))
-				.orElse(null);
-			
-			if(entity == null)
-			{
-				ChatUtils
-					.error("Entity \"" + viewName + "\" could not be found.");
-				return;
-			}
+			setEnabled(!isEnabled());
+			return;
 		}
 		
-		// toggle RemoteView
-		setEnabled(!isEnabled());
+		List<Entity> matches = EntityUtils.getAliveEntities()
+			.filter(e -> e instanceof LivingEntity || e instanceof Interaction)
+			.filter(EntityUtils.IS_NOT_SELF)
+			.filter(e -> name.equalsIgnoreCase(e.getName().getString()))
+			.sorted(Comparator.comparingDouble(EntityUtils::distanceToHitboxSq))
+			.toList();
+		
+		if(matches.isEmpty())
+		{
+			ChatUtils.error("Entity \"" + name + "\" could not be found.");
+			return;
+		}
+		
+		Entity newEntity =
+			matches.get((matches.indexOf(entity) + 1) % matches.size());
+		
+		if(isEnabled())
+			setEnabled(false);
+		
+		entity = newEntity;
+		setEnabled(true);
 	}
 	
 	@Override
 	public void onUpdate()
 	{
-		// validate entity
-		if(entity.isRemoved() || ((LivingEntity)entity).getHealth() <= 0)
-		{
+		if(!isEntityValid() || MC.getCameraEntity() != entity)
 			setEnabled(false);
-			return;
-		}
-		
-		// update position, rotation, etc.
-		MC.player.copyPositionAndRotation(entity);
-		MC.player.setPos(entity.getX(),
-			entity.getY() - MC.player.getEyeHeight(MC.player.getPose())
-				+ entity.getEyeHeight(entity.getPose()),
-			entity.getZ());
-		MC.player.resetPosition();
-		MC.player.setVelocity(Vec3d.ZERO);
-		
-		// set entity invisible
-		entity.setInvisible(true);
 	}
 	
-	@Override
-	public void onSentPacket(PacketOutputEvent event)
+	private boolean isEntityValid()
 	{
-		if(event.getPacket() instanceof PlayerMoveC2SPacket)
-			event.cancel();
+		return entity != null && entity.isAlive() && MC.level != null
+			&& MC.level.getEntity(entity.getUUID()) != null;
+	}
+	
+	public boolean isViewingEntity()
+	{
+		return isEnabled() && entity != null && MC.getCameraEntity() == entity;
+	}
+	
+	public boolean isClickingFromPlayer()
+	{
+		return isViewingEntity()
+			&& interactFrom.getSelected() == InteractFrom.PLAYER;
+	}
+	
+	public boolean shouldHideHand()
+	{
+		return isViewingEntity() && hideHand.isChecked();
 	}
 }

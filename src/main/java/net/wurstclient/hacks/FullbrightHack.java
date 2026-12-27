@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,13 +7,16 @@
  */
 package net.wurstclient.hacks;
 
-import net.minecraft.client.option.SimpleOption;
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.OptionInstance;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
+import net.wurstclient.events.MobEffectListener;
 import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.Hack;
-import net.wurstclient.mixinterface.ISimpleOption;
+import net.wurstclient.hacks.fullbright.BadOptimizationsLightmapHook;
+import net.wurstclient.mixinterface.IOptionInstance;
 import net.wurstclient.settings.CheckboxSetting;
 import net.wurstclient.settings.EnumSetting;
 import net.wurstclient.settings.SliderSetting;
@@ -22,7 +25,8 @@ import net.wurstclient.settings.SliderSetting.ValueDisplay;
 @SearchTags({"Fullbrightness", "full brightness", "Fulbrightness",
 	"ful brightness", "NightVision", "night vision", "FullLightness",
 	"FulLightness", "full lightness", "FullGamma", "full gamma"})
-public final class FullbrightHack extends Hack implements UpdateListener
+public final class FullbrightHack extends Hack
+	implements UpdateListener, MobEffectListener
 {
 	private final EnumSetting<Method> method = new EnumSetting<>("Method",
 		"\u00a7lGamma\u00a7r works by setting your brightness slider beyond 100%. Incompatible with shader packs.\n\n"
@@ -37,6 +41,10 @@ public final class FullbrightHack extends Hack implements UpdateListener
 		"Fullbright will set your brightness slider back to this value when you turn it off.",
 		0.5, 0, 1, 0.01, ValueDisplay.PERCENTAGE);
 	
+	private final MobEffectInstance nightVisionInstance =
+		new MobEffectInstance(MobEffects.NIGHT_VISION,
+			MobEffectInstance.INFINITE_DURATION, 0, false, false);
+	
 	private boolean wasGammaChanged;
 	private float nightVisionStrength;
 	
@@ -50,6 +58,7 @@ public final class FullbrightHack extends Hack implements UpdateListener
 		
 		checkGammaOnStartup();
 		EVENTS.add(UpdateListener.class, this);
+		EVENTS.add(MobEffectListener.class, this);
 	}
 	
 	private void checkGammaOnStartup()
@@ -59,7 +68,7 @@ public final class FullbrightHack extends Hack implements UpdateListener
 			@Override
 			public void onUpdate()
 			{
-				double gamma = MC.options.getGamma().getValue();
+				double gamma = MC.options.gamma().get();
 				System.out.println("Brightness started at " + gamma);
 				
 				if(gamma > 1)
@@ -70,6 +79,21 @@ public final class FullbrightHack extends Hack implements UpdateListener
 				EVENTS.remove(UpdateListener.class, this);
 			}
 		});
+	}
+	
+	public void turnOffInstantly()
+	{
+		setEnabled(false);
+		
+		if(wasGammaChanged)
+		{
+			IOptionInstance.get(MC.options.gamma())
+				.forceSet(defaultGamma.getValue());
+			wasGammaChanged = false;
+		}
+		
+		nightVisionStrength = 0;
+		BadOptimizationsLightmapHook.markForUpdate();
 	}
 	
 	@Override
@@ -95,43 +119,44 @@ public final class FullbrightHack extends Hack implements UpdateListener
 	{
 		wasGammaChanged = true;
 		
-		SimpleOption<Double> gammaOption = MC.options.getGamma();
-		ISimpleOption<Double> gammaOption2 = ISimpleOption.get(gammaOption);
-		double oldGammaValue = gammaOption.getValue();
+		OptionInstance<Double> gammaOption = MC.options.gamma();
+		IOptionInstance<Double> gammaOption2 = IOptionInstance.get(gammaOption);
+		double oldGammaValue = gammaOption.get();
 		
 		if(!fade.isChecked() || Math.abs(oldGammaValue - target) <= 0.5)
 		{
-			gammaOption2.forceSetValue(target);
+			gammaOption2.forceSet(target);
 			return;
 		}
 		
 		if(oldGammaValue < target)
-			gammaOption2.forceSetValue(oldGammaValue + 0.5);
+			gammaOption2.forceSet(oldGammaValue + 0.5);
 		else
-			gammaOption2.forceSetValue(oldGammaValue - 0.5);
+			gammaOption2.forceSet(oldGammaValue - 0.5);
 	}
 	
 	private void resetGamma(double target)
 	{
-		SimpleOption<Double> gammaOption = MC.options.getGamma();
-		ISimpleOption<Double> gammaOption2 = ISimpleOption.get(gammaOption);
-		double oldGammaValue = gammaOption.getValue();
+		OptionInstance<Double> gammaOption = MC.options.gamma();
+		IOptionInstance<Double> gammaOption2 = IOptionInstance.get(gammaOption);
+		double oldGammaValue = gammaOption.get();
 		
 		if(!fade.isChecked() || Math.abs(oldGammaValue - target) <= 0.5)
 		{
-			gammaOption2.forceSetValue(target);
+			gammaOption2.forceSet(target);
 			wasGammaChanged = false;
 			return;
 		}
 		
 		if(oldGammaValue < target)
-			gammaOption2.forceSetValue(oldGammaValue + 0.5);
+			gammaOption2.forceSet(oldGammaValue + 0.5);
 		else
-			gammaOption2.forceSetValue(oldGammaValue - 0.5);
+			gammaOption2.forceSet(oldGammaValue - 0.5);
 	}
 	
 	private void updateNightVision()
 	{
+		float oldNightVisionStrength = nightVisionStrength;
 		boolean shouldGiveNightVision =
 			isEnabled() && method.getSelected() == Method.NIGHT_VISION;
 		
@@ -142,17 +167,23 @@ public final class FullbrightHack extends Hack implements UpdateListener
 			else
 				nightVisionStrength -= 0.03125;
 			
-			nightVisionStrength = MathHelper.clamp(nightVisionStrength, 0, 1);
+			nightVisionStrength = Math.clamp(nightVisionStrength, 0, 1);
 			
 		}else if(shouldGiveNightVision)
 			nightVisionStrength = 1;
 		else
 			nightVisionStrength = 0;
+		
+		if(oldNightVisionStrength != nightVisionStrength)
+			BadOptimizationsLightmapHook.markForUpdate();
 	}
 	
-	public boolean isNightVisionActive()
+	@Override
+	public void onMobEffect(MobEffectEvent event)
 	{
-		return nightVisionStrength > 0;
+		if(event.getEffect() == MobEffects.NIGHT_VISION
+			&& nightVisionStrength > 0)
+			event.setInstance(nightVisionInstance);
 	}
 	
 	public float getNightVisionStrength()
@@ -192,6 +223,4 @@ public final class FullbrightHack extends Hack implements UpdateListener
 			return name;
 		}
 	}
-	
-	// See ClientPlayerEntityMixin.hasStatusEffect()
 }

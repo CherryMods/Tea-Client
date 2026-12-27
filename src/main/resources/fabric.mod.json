@@ -18,8 +18,7 @@
   "environment": "client",
   "entrypoints": {
     "main": [
-      "net.wurstclient.WurstInitializer",
-      "net.wurstclient.test.WurstE2ETestClient"
+      "net.wurstclient.WurstInitializer"
     ]
   },
   "mixins": [
@@ -27,20 +26,24 @@
   ],
   "accessWidener": "wurst.accesswidener",
   "depends": {
-    "fabricloader": ">=0.16.13",
-    "fabric-api": ">=0.126.1",
-    "minecraft": "~1.21.6-beta.3",
-    "java": ">=21"
+    "fabricloader": ">=0.18.3",
+    "fabric-api": ">=0.169.1",
+    "minecraft": "~26.4-pre.1",
+    "java": ">=25"
   },
   "suggests": {
     "mo_glass": "*"
   },
+  "conflicts": {},
   "breaks": {
     "wi_zoom": "*",
     "wi-zoom": "*",
     "vulkanmod": "*"
   },
   "custom": {
+    "badoptimizations:cache_hooks": {
+      "lightmap": "net.wurstclient.hacks.fullbright.BadOptimizationsLightmapHook"
+    },
     "modmenu": {
       "links": {
         "modmenu.donate": "https://www.wurstclient.net/modmenu-donate/",

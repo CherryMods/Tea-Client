@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -8,16 +8,26 @@
 package net.wurstclient.hacks;
 
 import java.awt.Color;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.fluid.FluidState;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.ChunkPos;
-import net.minecraft.world.chunk.WorldChunk;
-import net.minecraft.world.dimension.DimensionType;
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.chunk.GlobalPalette;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.Palette;
+import net.minecraft.world.level.chunk.PalettedContainer;
+import net.minecraft.world.level.chunk.PalettedContainerRO;
+import net.minecraft.world.level.chunk.SingleValuePalette;
+import net.minecraft.world.level.material.FluidState;
 import net.wurstclient.Category;
 import net.wurstclient.events.RenderListener;
 import net.wurstclient.events.UpdateListener;
@@ -35,7 +45,6 @@ import net.wurstclient.settings.SliderSetting.ValueDisplay;
 import net.wurstclient.util.BlockUtils;
 import net.wurstclient.util.RegionPos;
 import net.wurstclient.util.RenderUtils;
-import net.wurstclient.util.chunk.ChunkUtils;
 
 public final class NewChunksHack extends Hack
 	implements UpdateListener, RenderListener
@@ -46,7 +55,8 @@ public final class NewChunksHack extends Hack
 	
 	private final CheckboxSetting showReasons = new CheckboxSetting(
 		"Show reasons",
-		"Highlights the block that caused each chunk to be marked as new/old.",
+		"Highlights the fluid blocks that caused chunks to be marked as new/old.\n\n"
+			+ "Chunks that were marked based on biome or block palette have no block to highlight.",
 		false);
 	
 	private final CheckboxSetting showCounter =
@@ -71,12 +81,12 @@ public final class NewChunksHack extends Hack
 	private final CheckboxSetting logChunks = new CheckboxSetting("Log chunks",
 		"Writes to the log file when a new/old chunk is found.", false);
 	
-	private final Set<ChunkPos> newChunks = ConcurrentHashMap.newKeySet();
-	private final Set<ChunkPos> oldChunks = ConcurrentHashMap.newKeySet();
-	private final Set<ChunkPos> dontCheckAgain = ConcurrentHashMap.newKeySet();
+	private final Set<ChunkPos> newChunks = new HashSet<>();
+	private final Set<ChunkPos> oldChunks = new HashSet<>();
+	private final Set<ChunkPos> notOldChunks = new HashSet<>();
 	
-	private final Set<BlockPos> newChunkReasons = ConcurrentHashMap.newKeySet();
-	private final Set<BlockPos> oldChunkReasons = ConcurrentHashMap.newKeySet();
+	private final Set<BlockPos> newChunkReasons = new HashSet<>();
+	private final Set<BlockPos> oldChunkReasons = new HashSet<>();
 	
 	private final NewChunksRenderer renderer = new NewChunksRenderer(altitude,
 		opacity, newChunksColor, oldChunksColor);
@@ -84,7 +94,6 @@ public final class NewChunksHack extends Hack
 		new NewChunksReasonsRenderer(drawDistance);
 	
 	private RegionPos lastRegion;
-	private DimensionType lastDimension;
 	
 	public NewChunksHack()
 	{
@@ -100,6 +109,9 @@ public final class NewChunksHack extends Hack
 		addSetting(newChunksColor);
 		addSetting(oldChunksColor);
 		addSetting(logChunks);
+		
+		ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE
+			.register((client, level) -> reset());
 	}
 	
 	@Override
@@ -112,13 +124,12 @@ public final class NewChunksHack extends Hack
 	
 	private void reset()
 	{
-		oldChunks.clear();
 		newChunks.clear();
-		dontCheckAgain.clear();
-		oldChunkReasons.clear();
+		oldChunks.clear();
+		notOldChunks.clear();
 		newChunkReasons.clear();
+		oldChunkReasons.clear();
 		lastRegion = null;
-		lastDimension = MC.world.getDimension();
 	}
 	
 	@Override
@@ -172,54 +183,93 @@ public final class NewChunksHack extends Hack
 		}
 	}
 	
-	public void afterLoadChunk(int x, int z)
+	public void afterLoadChunk(LevelChunk chunk)
 	{
 		if(!isEnabled())
 			return;
 		
-		WorldChunk chunk = MC.world.getChunk(x, z);
-		new Thread(() -> checkLoadedChunk(chunk), "NewChunks " + chunk.getPos())
-			.start();
-	}
-	
-	private void checkLoadedChunk(WorldChunk chunk)
-	{
 		ChunkPos chunkPos = chunk.getPos();
 		if(newChunks.contains(chunkPos) || oldChunks.contains(chunkPos)
-			|| dontCheckAgain.contains(chunkPos))
+			|| notOldChunks.contains(chunkPos))
 			return;
+			
+		// Chunk generation can leave unused local palette entries until a disk
+		// round-trip.
+		for(LevelChunkSection section : chunk.getSections())
+			if(hasUnusedEntry(section.getBiomes(),
+				biome -> biome.is(Biomes.PLAINS))
+				|| hasUnusedEntry(section.getStates(),
+					state -> state.is(Blocks.AIR)))
+			{
+				newChunks.add(chunkPos);
+				if(logChunks.isChecked())
+					System.out.println("new chunk (palette) at " + chunkPos);
+				return;
+			}
+			
+		// Fluids should always generate still, with flow starting later through
+		// block updates. Therefore any chunk that contains flowing fluids in
+		// the initial chunk data should be an old chunk.
+		BlockPos reasonForOld = findFlowingFluid(chunk);
 		
-		int minX = chunkPos.getStartX();
-		int minY = chunk.getBottomY();
-		int minZ = chunkPos.getStartZ();
-		int maxX = chunkPos.getEndX();
-		int maxY = ChunkUtils.getHighestNonEmptySectionYOffset(chunk) + 16;
-		int maxZ = chunkPos.getEndZ();
+		if(reasonForOld == null)
+		{
+			notOldChunks.add(chunkPos);
+			return;
+		}
 		
-		for(int x = minX; x <= maxX; x++)
-			for(int y = minY; y <= maxY; y++)
-				for(int z = minZ; z <= maxZ; z++)
-				{
-					BlockPos pos = new BlockPos(x, y, z);
-					FluidState fluidState = chunk.getFluidState(pos);
-					
-					if(fluidState.isEmpty() || fluidState.isStill())
-						continue;
-						
-					// Liquid always generates still, the flowing happens later
-					// through block updates. Therefore any chunk that contains
-					// flowing liquids from the start should be an old chunk.
-					oldChunks.add(chunkPos);
-					oldChunkReasons.add(pos);
-					if(logChunks.isChecked())
-						System.out.println("old chunk at " + chunkPos);
-					return;
-				}
-				
-		// If the whole loop ran through without finding anything, make sure it
-		// never runs again on that chunk, as that would be a huge waste of CPU
-		// time.
-		dontCheckAgain.add(chunkPos);
+		oldChunks.add(chunkPos);
+		oldChunkReasons.add(reasonForOld);
+		if(logChunks.isChecked())
+			System.out.println("old chunk (fluid) at " + chunkPos);
+	}
+	
+	private static <T> boolean hasUnusedEntry(PalettedContainerRO<T> container,
+		Predicate<T> predicate)
+	{
+		Palette<T> palette = ((PalettedContainer<T>)container).data.palette();
+		
+		// Global palettes describe the registry, not this section's history
+		// Single-value palettes cannot have unused entries
+		if(palette instanceof GlobalPalette<?>
+			|| palette instanceof SingleValuePalette<?>
+			|| !palette.maybeHas(predicate))
+			return false;
+		
+		Set<T> usedEntries = new HashSet<>();
+		container.count((entry, count) -> usedEntries.add(entry));
+		return usedEntries.stream().noneMatch(predicate);
+	}
+	
+	private BlockPos findFlowingFluid(LevelChunk chunk)
+	{
+		LevelChunkSection[] sections = chunk.getSections();
+		for(int i = 0; i < sections.length; i++)
+		{
+			LevelChunkSection section = sections[i];
+			
+			// Skip checking every block if flowing fluid doesn't exist in the
+			// block state palette.
+			if(section.hasOnlyAir()
+				|| !section.maybeHas(state -> isFlowing(state.getFluidState())))
+				continue;
+			
+			for(int y = 0; y < 16; y++)
+				for(int z = 0; z < 16; z++)
+					for(int x = 0; x < 16; x++)
+						if(isFlowing(section.getFluidState(x, y, z)))
+							return new BlockPos(
+								chunk.getPos().getMinBlockX() + x,
+								chunk.getMinY() + i * 16 + y,
+								chunk.getPos().getMinBlockZ() + z);
+		}
+		
+		return null;
+	}
+	
+	private boolean isFlowing(FluidState fluidState)
+	{
+		return !fluidState.isEmpty() && !fluidState.isSource();
 	}
 	
 	public void afterUpdateBlock(BlockPos pos)
@@ -229,25 +279,22 @@ public final class NewChunksHack extends Hack
 		
 		// Liquid starts flowing -> probably a new chunk
 		FluidState fluidState = BlockUtils.getState(pos).getFluidState();
-		if(fluidState.isEmpty() || fluidState.isStill())
+		if(!isFlowing(fluidState))
 			return;
 		
-		ChunkPos chunkPos = new ChunkPos(pos);
+		ChunkPos chunkPos = ChunkPos.containing(pos);
 		if(newChunks.contains(chunkPos) || oldChunks.contains(chunkPos))
 			return;
 		
 		newChunks.add(chunkPos);
-		newChunkReasons.add(pos);
+		newChunkReasons.add(pos.immutable());
 		if(logChunks.isChecked())
-			System.out.println("new chunk at " + chunkPos);
+			System.out.println("new chunk (fluid) at " + chunkPos);
 	}
 	
 	@Override
-	public void onRender(MatrixStack matrixStack, float partialTicks)
+	public void onRender(PoseStack matrixStack, float partialTicks)
 	{
-		if(MC.world.getDimension() != lastDimension)
-			reset();
-		
 		RegionPos region = RenderUtils.getCameraRegion();
 		if(!region.equals(lastRegion))
 		{

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,13 +7,14 @@
  */
 package net.wurstclient.clickgui;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.wurstclient.WurstClient;
 
 public abstract class Component
 {
-	protected static final MinecraftClient MC = WurstClient.MC;
+	protected static final Minecraft MC = WurstClient.MC;
 	protected static final WurstClient WURST = WurstClient.INSTANCE;
 	
 	private int x;
@@ -23,13 +24,14 @@ public abstract class Component
 	
 	private Window parent;
 	
-	public void handleMouseClick(double mouseX, double mouseY, int mouseButton)
+	public void handleMouseClick(double mouseX, double mouseY, int mouseButton,
+		MouseButtonEvent context)
 	{
 		
 	}
 	
-	public abstract void render(DrawContext context, int mouseX, int mouseY,
-		float partialTicks);
+	public abstract void render(GuiGraphicsExtractor extractor, int mouseX,
+		int mouseY, float partialTicks);
 	
 	public abstract int getDefaultWidth();
 	

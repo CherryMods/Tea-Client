@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,34 +7,37 @@
  */
 package net.wurstclient.clickgui.screens;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import java.util.Objects;
 
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3x2fStack;
-import org.lwjgl.glfw.GLFW;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.Drawable;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.AlwaysSelectedEntryListWidget;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.enchantment.Enchantment;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.registry.DynamicRegistryManager;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.Registry;
-import net.minecraft.registry.RegistryKeys;
-import net.minecraft.registry.entry.RegistryEntry;
-import net.minecraft.registry.tag.EnchantmentTags;
-import net.minecraft.text.Text;
-import net.minecraft.util.Colors;
-import net.minecraft.util.Identifier;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.ObjectSelectionList;
+import net.minecraft.client.gui.components.Renderable;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.tags.EnchantmentTags;
+import net.minecraft.util.CommonColors;
 import net.minecraft.util.Util;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.Enchantment;
 import net.wurstclient.hacks.autolibrarian.BookOffer;
 import net.wurstclient.settings.BookOffersSetting;
 import net.wurstclient.util.MathUtils;
@@ -48,23 +51,23 @@ public final class AddBookOfferScreen extends Screen
 	
 	private ListGui listGui;
 	
-	private TextFieldWidget levelField;
-	private ButtonWidget levelPlusButton;
-	private ButtonWidget levelMinusButton;
+	private EditBox levelField;
+	private Button levelPlusButton;
+	private Button levelMinusButton;
 	
-	private TextFieldWidget priceField;
-	private ButtonWidget pricePlusButton;
-	private ButtonWidget priceMinusButton;
+	private EditBox priceField;
+	private Button pricePlusButton;
+	private Button priceMinusButton;
 	
-	private ButtonWidget addButton;
-	private ButtonWidget cancelButton;
+	private Button addButton;
+	private Button cancelButton;
 	
 	private BookOffer offerToAdd;
 	private boolean alreadyAdded;
 	
 	public AddBookOfferScreen(Screen prevScreen, BookOffersSetting bookOffers)
 	{
-		super(Text.literal(""));
+		super(Component.literal(""));
 		this.prevScreen = prevScreen;
 		this.bookOffers = bookOffers;
 	}
@@ -72,98 +75,88 @@ public final class AddBookOfferScreen extends Screen
 	@Override
 	public void init()
 	{
-		listGui = new ListGui(client, this);
-		addSelectableChild(listGui);
+		listGui = new ListGui(minecraft, this);
+		addWidget(listGui);
 		
-		levelField = new TextFieldWidget(client.textRenderer, width / 2 - 32,
-			height - 74, 28, 12, Text.literal(""));
-		addSelectableChild(levelField);
+		levelField = new EditBox(minecraft.font, width / 2 - 32, height - 74,
+			28, 12, Component.literal(""));
+		addWidget(levelField);
 		levelField.setMaxLength(2);
-		levelField.setTextPredicate(t -> {
-			if(t.isEmpty())
-				return true;
-			
-			if(!MathUtils.isInteger(t))
-				return false;
-			
-			int level = Integer.parseInt(t);
-			if(level < 1 || level > 10)
-				return false;
-			
-			if(offerToAdd == null)
-				return true;
-			
-			Enchantment enchantment = offerToAdd.getEnchantment();
-			return level <= enchantment.getMaxLevel();
-		});
-		levelField.setChangedListener(t -> {
-			if(!MathUtils.isInteger(t))
+		levelField.setResponder(t -> {
+			if(!isValidLevel(t))
+			{
+				levelField.setTextColor(WurstColors.LIGHT_RED);
 				return;
+			}
 			
-			int level = Integer.parseInt(t);
-			updateLevel(level, false);
+			levelField.setTextColor(EditBox.DEFAULT_TEXT_COLOR);
+			if(!t.isEmpty())
+				updateLevel(Integer.parseInt(t), false);
 		});
 		
-		priceField = new TextFieldWidget(client.textRenderer, width / 2 - 32,
-			height - 58, 28, 12, Text.literal(""));
-		addSelectableChild(priceField);
+		priceField = new EditBox(minecraft.font, width / 2 - 32, height - 58,
+			28, 12, Component.literal(""));
+		addWidget(priceField);
 		priceField.setMaxLength(2);
-		priceField.setTextPredicate(t -> t.isEmpty() || MathUtils.isInteger(t)
-			&& Integer.parseInt(t) >= 1 && Integer.parseInt(t) <= 64);
-		priceField.setChangedListener(t -> {
-			if(!MathUtils.isInteger(t))
+		priceField.setResponder(t -> {
+			if(!isValidPrice(t))
+			{
+				priceField.setTextColor(WurstColors.LIGHT_RED);
 				return;
+			}
 			
-			int price = Integer.parseInt(t);
-			updatePrice(price, false);
+			priceField.setTextColor(EditBox.DEFAULT_TEXT_COLOR);
+			if(!t.isEmpty())
+				updatePrice(Integer.parseInt(t), false);
 		});
 		
-		addDrawableChild(levelPlusButton =
-			ButtonWidget.builder(Text.literal("+"), b -> updateLevel(1, true))
-				.dimensions(width / 2 + 2, height - 74, 20, 12)
-				.narrationSupplier(sup -> Text
-					.translatable("gui.narrate.button", "increase level")
-					.append(", current value: " + levelField.getText()))
-				.build());
+		addRenderableWidget(levelPlusButton = Button
+			.builder(Component.literal("+"), b -> updateLevel(1, true))
+			.bounds(width / 2 + 2, height - 74, 20, 12)
+			.createNarration(sup -> Component
+				.translatable("gui.narrate.button", "increase level")
+				.append(", current value: " + levelField.getValue()))
+			.build());
 		levelPlusButton.active = false;
 		
-		addDrawableChild(levelMinusButton =
-			ButtonWidget.builder(Text.literal("-"), b -> updateLevel(-1, true))
-				.dimensions(width / 2 + 26, height - 74, 20, 12)
-				.narrationSupplier(sup -> Text
-					.translatable("gui.narrate.button", "decrease level")
-					.append(", current value: " + levelField.getText()))
-				.build());
+		addRenderableWidget(levelMinusButton = Button
+			.builder(Component.literal("-"), b -> updateLevel(-1, true))
+			.bounds(width / 2 + 26, height - 74, 20, 12)
+			.createNarration(sup -> Component
+				.translatable("gui.narrate.button", "decrease level")
+				.append(", current value: " + levelField.getValue()))
+			.build());
 		levelMinusButton.active = false;
 		
-		addDrawableChild(pricePlusButton = ButtonWidget
-			.builder(Text.literal("+"), b -> updatePrice(1, true))
-			.dimensions(width / 2 + 2, height - 58, 20, 12)
-			.narrationSupplier(sup -> Text
+		addRenderableWidget(pricePlusButton = Button
+			.builder(Component.literal("+"), b -> updatePrice(1, true))
+			.bounds(width / 2 + 2, height - 58, 20, 12)
+			.createNarration(sup -> Component
 				.translatable("gui.narrate.button", "increase max price")
-				.append(", current value: " + priceField.getText()))
+				.append(", current value: " + priceField.getValue()))
 			.build());
 		pricePlusButton.active = false;
 		
-		addDrawableChild(priceMinusButton = ButtonWidget
-			.builder(Text.literal("-"), b -> updatePrice(-1, true))
-			.dimensions(width / 2 + 26, height - 58, 20, 12)
-			.narrationSupplier(sup -> Text
+		addRenderableWidget(priceMinusButton = Button
+			.builder(Component.literal("-"), b -> updatePrice(-1, true))
+			.bounds(width / 2 + 26, height - 58, 20, 12)
+			.createNarration(sup -> Component
 				.translatable("gui.narrate.button", "decrease max price")
-				.append(", current value: " + priceField.getText()))
+				.append(", current value: " + priceField.getValue()))
 			.build());
 		priceMinusButton.active = false;
 		
-		addDrawableChild(
-			addButton = ButtonWidget.builder(Text.literal("Add"), b -> {
+		addRenderableWidget(
+			addButton = Button.builder(Component.literal("Add"), b -> {
 				bookOffers.add(offerToAdd);
-				client.setScreen(prevScreen);
-			}).dimensions(width / 2 - 102, height - 28, 100, 20).build());
+				minecraft.gui.setScreen(prevScreen);
+			}).bounds(width / 2 - 102, height - 28, 100, 20).build());
 		addButton.active = false;
 		
-		addDrawableChild(cancelButton = ButtonWidget
-			.builder(Text.literal("Cancel"), b -> client.setScreen(prevScreen))
-			.dimensions(width / 2 + 2, height - 28, 100, 20).build());
+		addRenderableWidget(cancelButton = Button
+			.builder(Component.literal("Cancel"),
+				b -> minecraft.gui.setScreen(prevScreen))
+			.bounds(width / 2 + 2, height - 28, 100, 20).build());
 	}
 	
 	private void updateLevel(int i, boolean offset)
@@ -205,57 +198,82 @@ public final class AddBookOfferScreen extends Screen
 		
 		if(offer == null)
 		{
-			if(!levelField.getText().isEmpty())
-				levelField.setText("");
+			if(!levelField.getValue().isEmpty())
+				levelField.setValue("");
 			
-			if(!priceField.getText().isEmpty())
-				priceField.setText("");
+			if(!priceField.getValue().isEmpty())
+				priceField.setValue("");
 			
 		}else
 		{
 			String level = "" + offer.level();
-			if(!levelField.getText().equals(level))
-				levelField.setText(level);
+			if(!levelField.getValue().equals(level))
+				levelField.setValue(level);
 			
 			String price = "" + offer.price();
-			if(!priceField.getText().equals(price))
-				priceField.setText(price);
+			if(!priceField.getValue().equals(price))
+				priceField.setValue(price);
 		}
 	}
 	
-	@Override
-	public boolean mouseClicked(double mouseX, double mouseY, int mouseButton)
+	private boolean isValidLevel(String t)
 	{
-		boolean childClicked = super.mouseClicked(mouseX, mouseY, mouseButton);
+		if(t.isEmpty())
+			return true;
 		
-		levelField.mouseClicked(mouseX, mouseY, mouseButton);
-		priceField.mouseClicked(mouseX, mouseY, mouseButton);
+		if(!MathUtils.isInteger(t))
+			return false;
 		
-		if(mouseButton == GLFW.GLFW_MOUSE_BUTTON_4)
-			cancelButton.onPress();
+		int level = Integer.parseInt(t);
+		if(level < 1 || level > 10)
+			return false;
+		
+		if(offerToAdd == null)
+			return true;
+		
+		Enchantment enchantment = offerToAdd.getEnchantment();
+		return level <= enchantment.getMaxLevel();
+	}
+	
+	private boolean isValidPrice(String t)
+	{
+		return t.isEmpty() || MathUtils.isInteger(t) && Integer.parseInt(t) >= 1
+			&& Integer.parseInt(t) <= 64;
+	}
+	
+	@Override
+	public boolean mouseClicked(MouseButtonEvent context, boolean doubleClick)
+	{
+		boolean childClicked = super.mouseClicked(context, doubleClick);
+		
+		levelField.mouseClicked(context, doubleClick);
+		priceField.mouseClicked(context, doubleClick);
+		
+		if(context.button() == InputConstants.MOUSE_BUTTON_4)
+			cancelButton.onPress(context);
 		
 		return childClicked;
 	}
 	
 	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int int_3)
+	public boolean keyPressed(KeyEvent context)
 	{
-		switch(keyCode)
+		switch(context.key())
 		{
-			case GLFW.GLFW_KEY_ENTER:
+			case InputConstants.KEY_RETURN:
 			if(addButton.active)
-				addButton.onPress();
+				addButton.onPress(context);
 			break;
 			
-			case GLFW.GLFW_KEY_ESCAPE:
-			cancelButton.onPress();
+			case InputConstants.KEY_ESCAPE:
+			cancelButton.onPress(context);
 			break;
 			
 			default:
 			break;
 		}
 		
-		return super.keyPressed(keyCode, scanCode, int_3);
+		return super.keyPressed(context);
 	}
 	
 	@Override
@@ -270,50 +288,49 @@ public final class AddBookOfferScreen extends Screen
 	}
 	
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY,
-		float partialTicks)
+	public void extractRenderState(GuiGraphicsExtractor extractor)
 	{
-		Matrix3x2fStack matrixStack = context.getMatrices();
+		Matrix3x2fStack matrixStack = extractor.pose();
 		
-		listGui.render(context, mouseX, mouseY, partialTicks);
+		listGui.extractRenderState(extractor);
 		
 		matrixStack.pushMatrix();
 		
-		TextRenderer tr = client.textRenderer;
+		Font tr = minecraft.font;
 		String titleText =
 			"Available Books (" + listGui.children().size() + ")";
-		context.drawCenteredTextWithShadow(tr, titleText, width / 2, 12,
-			Colors.WHITE);
+		extractor.centeredText(tr, titleText, width / 2, 12,
+			CommonColors.WHITE);
 		
-		levelField.render(context, mouseX, mouseY, partialTicks);
-		priceField.render(context, mouseX, mouseY, partialTicks);
+		levelField.extractRenderState(extractor);
+		priceField.extractRenderState(extractor);
 		
-		for(Drawable drawable : drawables)
-			drawable.render(context, mouseX, mouseY, partialTicks);
+		for(Renderable drawable : renderables)
+			drawable.extractRenderState(extractor);
 		
 		matrixStack.translate(width / 2 - 100, 0);
 		
-		context.drawTextWithShadow(tr, "Level:", 0, height - 72,
+		extractor.text(tr, "Level:", 0, height - 72,
 			WurstColors.VERY_LIGHT_GRAY);
-		context.drawTextWithShadow(tr, "Max price:", 0, height - 56,
+		extractor.text(tr, "Max price:", 0, height - 56,
 			WurstColors.VERY_LIGHT_GRAY);
 		
 		if(alreadyAdded && offerToAdd != null)
 		{
 			String errorText = offerToAdd.getEnchantmentNameWithLevel()
 				+ " is already on your list!";
-			context.drawTextWithShadow(tr, errorText, 0, height - 40,
+			extractor.text(tr, errorText, 0, height - 40,
 				WurstColors.LIGHT_RED);
 		}
 		
 		matrixStack.popMatrix();
 		
-		RenderUtils.drawItem(context, new ItemStack(Items.EMERALD),
+		RenderUtils.drawItem(extractor, new ItemStack(Items.EMERALD),
 			width / 2 - 16, height - 58, false);
 	}
 	
 	@Override
-	public boolean shouldPause()
+	public boolean isPauseScreen()
 	{
 		return false;
 	}
@@ -325,7 +342,7 @@ public final class AddBookOfferScreen extends Screen
 	}
 	
 	private final class Entry
-		extends AlwaysSelectedEntryListWidget.Entry<AddBookOfferScreen.Entry>
+		extends ObjectSelectionList.Entry<AddBookOfferScreen.Entry>
 	{
 		private final BookOffer bookOffer;
 		private long lastClickTime;
@@ -336,73 +353,76 @@ public final class AddBookOfferScreen extends Screen
 		}
 		
 		@Override
-		public Text getNarration()
+		public Component getNarration()
 		{
-			RegistryEntry<Enchantment> enchantment =
+			Holder<Enchantment> enchantment =
 				bookOffer.getEnchantmentEntry().get();
 			
 			int maxLevel = enchantment.value().getMaxLevel();
 			String levels = maxLevel + (maxLevel == 1 ? " level" : " levels");
 			
-			return Text.translatable("narrator.select",
+			return Component.translatable("narrator.select",
 				"Enchantment " + bookOffer.getEnchantmentName() + ", ID "
 					+ bookOffer.id() + ", " + levels);
 		}
 		
 		@Override
-		public boolean mouseClicked(double mouseX, double mouseY,
-			int mouseButton)
+		public boolean mouseClicked(MouseButtonEvent context,
+			boolean doubleClick)
 		{
-			if(mouseButton != GLFW.GLFW_MOUSE_BUTTON_LEFT)
+			if(context.button() != InputConstants.MOUSE_BUTTON_LEFT)
 				return false;
 			
-			long timeSinceLastClick = Util.getMeasuringTimeMs() - lastClickTime;
-			lastClickTime = Util.getMeasuringTimeMs();
+			long timeSinceLastClick = Util.getMillis() - lastClickTime;
+			lastClickTime = Util.getMillis();
 			
 			if(timeSinceLastClick < 250 && addButton.active)
-				addButton.onPress();
+				addButton.onPress(context);
 			
 			return true;
 		}
 		
 		@Override
-		public void render(DrawContext context, int index, int y, int x,
-			int entryWidth, int entryHeight, int mouseX, int mouseY,
-			boolean hovered, float tickDelta)
+		public void extractContent(GuiGraphicsExtractor extractor,
+			boolean hovered)
 		{
-			Item item = Registries.ITEM.get(Identifier.of("enchanted_book"));
-			ItemStack stack = new ItemStack(item);
-			RenderUtils.drawItem(context, stack, x + 1, y + 1, true);
+			int x = getContentX();
+			int y = getContentY();
 			
-			TextRenderer tr = client.textRenderer;
-			RegistryEntry<Enchantment> enchantment =
+			Item item = BuiltInRegistries.ITEM
+				.getValue(Identifier.parse("enchanted_book"));
+			ItemStack stack = new ItemStack(item);
+			RenderUtils.drawItem(extractor, stack, x + 1, y + 1, true);
+			
+			Font tr = minecraft.font;
+			Holder<Enchantment> enchantment =
 				bookOffer.getEnchantmentEntry().get();
 			
 			String name = bookOffer.getEnchantmentName();
-			int nameColor = enchantment.isIn(EnchantmentTags.CURSE)
+			int nameColor = enchantment.is(EnchantmentTags.CURSE)
 				? WurstColors.LIGHT_RED : WurstColors.VERY_LIGHT_GRAY;
-			context.drawText(tr, name, x + 28, y, nameColor, false);
+			extractor.text(tr, name, x + 28, y, nameColor, false);
 			
-			context.drawText(tr, bookOffer.id(), x + 28, y + 9,
-				Colors.LIGHT_GRAY, false);
+			extractor.text(tr, bookOffer.id(), x + 28, y + 9,
+				CommonColors.LIGHT_GRAY, false);
 			
 			int maxLevel = enchantment.value().getMaxLevel();
 			String levels = maxLevel + (maxLevel == 1 ? " level" : " levels");
-			context.drawText(tr, levels, x + 28, y + 18, Colors.LIGHT_GRAY,
+			extractor.text(tr, levels, x + 28, y + 18, CommonColors.LIGHT_GRAY,
 				false);
 		}
 	}
 	
 	private final class ListGui
-		extends AlwaysSelectedEntryListWidget<AddBookOfferScreen.Entry>
+		extends ObjectSelectionList<AddBookOfferScreen.Entry>
 	{
-		public ListGui(MinecraftClient minecraft, AddBookOfferScreen screen)
+		public ListGui(Minecraft minecraft, AddBookOfferScreen screen)
 		{
-			super(minecraft, screen.width, screen.height - 120, 36, 30, 0);
+			super(minecraft, screen.width, screen.height - 120, 36, 30);
 			
-			DynamicRegistryManager drm = client.world.getRegistryManager();
+			RegistryAccess drm = minecraft.level.registryAccess();
 			Registry<Enchantment> registry =
-				drm.getOrThrow(RegistryKeys.ENCHANTMENT);
+				drm.lookupOrThrow(Registries.ENCHANTMENT);
 			
 			registry.stream().map(BookOffer::create)
 				.filter(BookOffer::isFullyValid).sorted()

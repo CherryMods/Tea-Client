@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -9,10 +9,10 @@ package net.wurstclient.util;
 
 import java.util.stream.Stream;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.wurstclient.Feature;
 import net.wurstclient.WurstClient;
 import net.wurstclient.command.CmdError;
@@ -23,7 +23,7 @@ public enum CmdUtils
 {
 	;
 	
-	private static final MinecraftClient MC = WurstClient.MC;
+	private static final Minecraft MC = WurstClient.MC;
 	
 	public static Feature findFeature(String name) throws CmdError
 	{
@@ -65,8 +65,8 @@ public enum CmdUtils
 	
 	public static void giveItem(ItemStack stack) throws CmdError
 	{
-		PlayerInventory inventory = MC.player.getInventory();
-		int slot = inventory.getEmptySlot();
+		Inventory inventory = MC.player.getInventory();
+		int slot = inventory.getFreeSlot();
 		if(slot < 0)
 			throw new CmdError("Cannot give item. Your inventory is full.");
 		

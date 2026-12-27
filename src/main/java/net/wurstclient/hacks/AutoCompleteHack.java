@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -11,7 +11,7 @@ import java.util.function.BiConsumer;
 
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 
-import net.minecraft.client.gui.screen.ChatScreen;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.events.ChatOutputListener;
@@ -97,7 +97,7 @@ public final class AutoCompleteHack extends Hack
 			return;
 		
 		// check if the chat is open
-		if(!(MC.currentScreen instanceof ChatScreen))
+		if(!(MC.gui.screen() instanceof ChatScreen))
 			return;
 		
 		// check if we have a draft message and suggestions updater
@@ -157,6 +157,4 @@ public final class AutoCompleteHack extends Hack
 		this.suggestionsUpdater = suggestionsUpdater;
 		lastRefreshTime = System.currentTimeMillis();
 	}
-	
-	// See ChatInputSuggestorMixin
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -14,7 +14,6 @@ import java.util.function.BiConsumer;
 
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 
-import net.minecraft.util.math.MathHelper;
 import net.wurstclient.settings.Setting;
 import net.wurstclient.settings.SliderSetting;
 import net.wurstclient.settings.SliderSetting.ValueDisplay;
@@ -57,7 +56,7 @@ public final class SuggestionHandler
 				.filter(s -> s.startsWith(draftMessage.toLowerCase())).count();
 			int maxPerDraft = maxSuggestionsPerDraft.getValueI();
 			
-			return MathHelper.clamp(maxPerDraft - existing, 0, maxPerDraft);
+			return Math.clamp(maxPerDraft - existing, 0, maxPerDraft);
 		}
 	}
 	

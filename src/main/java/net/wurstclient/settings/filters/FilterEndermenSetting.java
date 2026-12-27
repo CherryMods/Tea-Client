@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,49 +7,52 @@
  */
 package net.wurstclient.settings.filters;
 
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.mob.EndermanEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.monster.Enderman;
+import net.wurstclient.util.text.WText;
 
 public final class FilterEndermenSetting extends AttackDetectingEntityFilter
 {
-	private FilterEndermenSetting(String description, Mode selected,
+	private FilterEndermenSetting(WText description, Mode selected,
 		boolean checked)
 	{
 		super("Filter endermen", description, selected, checked);
 	}
 	
-	public FilterEndermenSetting(String description, Mode selected)
+	public FilterEndermenSetting(WText description, Mode selected)
 	{
 		this(description, selected, false);
 	}
 	
 	@Override
-	public boolean onTest(Entity e)
+	protected boolean onFiltersOut(Entity e)
 	{
-		return !(e instanceof EndermanEntity);
+		return e instanceof Enderman;
 	}
 	
 	@Override
-	public boolean ifCalmTest(Entity e)
+	protected boolean ifCalmFiltersOut(Entity e)
 	{
-		return !(e instanceof EndermanEntity ee) || ee.isAttacking();
+		return e instanceof Enderman ee && !ee.isCreepy();
 	}
 	
 	public static FilterEndermenSetting genericCombat(Mode selected)
 	{
 		return new FilterEndermenSetting(
-			"description.wurst.setting.generic.filter_endermen_combat",
+			WText.translated(
+				"description.wurst.setting.generic.filter_endermen_combat"),
 			selected);
 	}
 	
 	public static FilterEndermenSetting genericVision(Mode selected)
 	{
 		return new FilterEndermenSetting(
-			"description.wurst.setting.generic.filter_endermen_vision",
+			WText.translated(
+				"description.wurst.setting.generic.filter_endermen_vision"),
 			selected);
 	}
 	
-	public static FilterEndermenSetting onOffOnly(String description,
+	public static FilterEndermenSetting onOffOnly(WText description,
 		boolean onByDefault)
 	{
 		return new FilterEndermenSetting(description, null, onByDefault);

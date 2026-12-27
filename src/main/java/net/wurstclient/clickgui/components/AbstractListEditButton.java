@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,10 +7,11 @@
  */
 package net.wurstclient.clickgui.components;
 
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.wurstclient.clickgui.ClickGui;
 import net.wurstclient.clickgui.Component;
 import net.wurstclient.settings.Setting;
@@ -19,10 +20,10 @@ import net.wurstclient.util.RenderUtils;
 public abstract class AbstractListEditButton extends Component
 {
 	private static final ClickGui GUI = WURST.getGui();
-	private static final TextRenderer TR = MC.textRenderer;
+	private static final Font TR = MC.font;
 	
 	private final String buttonText = "Edit...";
-	private final int buttonWidth = TR.getWidth(buttonText);
+	private final int buttonWidth = TR.width(buttonText);
 	
 	protected abstract void openScreen();
 	
@@ -31,9 +32,10 @@ public abstract class AbstractListEditButton extends Component
 	protected abstract Setting getSetting();
 	
 	@Override
-	public void handleMouseClick(double mouseX, double mouseY, int mouseButton)
+	public void handleMouseClick(double mouseX, double mouseY, int mouseButton,
+		MouseButtonEvent context)
 	{
-		if(mouseButton != GLFW.GLFW_MOUSE_BUTTON_LEFT)
+		if(mouseButton != InputConstants.MOUSE_BUTTON_LEFT)
 			return;
 		
 		if(mouseX < getX() + getWidth() - buttonWidth - 4)
@@ -43,7 +45,7 @@ public abstract class AbstractListEditButton extends Component
 	}
 	
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY,
+	public void render(GuiGraphicsExtractor extractor, int mouseX, int mouseY,
 		float partialTicks)
 	{
 		int x1 = getX();
@@ -60,19 +62,18 @@ public abstract class AbstractListEditButton extends Component
 			GUI.setTooltip(getSetting().getWrappedDescription(200));
 		
 		// background
-		context.fill(x1, y1, x3, y2, getFillColor(false));
+		extractor.fill(x1, y1, x3, y2, getFillColor(false));
 		
 		// button
-		context.fill(x3, y1, x2, y2, getFillColor(hBox));
+		extractor.fill(x3, y1, x2, y2, getFillColor(hBox));
 		int outlineColor = RenderUtils.toIntColor(GUI.getAcColor(), 0.5F);
-		RenderUtils.drawBorder2D(context, x3, y1, x2, y2, outlineColor);
+		RenderUtils.drawBorder2D(extractor, x3, y1, x2, y2, outlineColor);
 		
 		// text
 		int txtColor = GUI.getTxtColor();
-		context.state.goUpLayer();
-		context.drawText(TR, getText(), x1, y1 + 2, txtColor, false);
-		context.drawText(TR, buttonText, x3 + 2, y1 + 2, txtColor, false);
-		context.state.goDownLayer();
+		extractor.guiRenderState.up();
+		extractor.text(TR, getText(), x1, y1 + 2, txtColor, false);
+		extractor.text(TR, buttonText, x3 + 2, y1 + 2, txtColor, false);
 	}
 	
 	private int getFillColor(boolean hovering)
@@ -84,7 +85,7 @@ public abstract class AbstractListEditButton extends Component
 	@Override
 	public int getDefaultWidth()
 	{
-		return TR.getWidth(getText()) + buttonWidth + 6;
+		return TR.width(getText()) + buttonWidth + 6;
 	}
 	
 	@Override

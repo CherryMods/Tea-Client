@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -12,9 +12,9 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.Iterator;
 
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.util.Colors;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.util.CommonColors;
 import net.wurstclient.WurstClient;
 import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.Hack;
@@ -34,7 +34,7 @@ public final class HackListHUD implements UpdateListener
 		WurstClient.INSTANCE.getEventManager().add(UpdateListener.class, this);
 	}
 	
-	public void render(DrawContext context, float partialTicks)
+	public void render(GuiGraphicsExtractor extractor, float partialTicks)
 	{
 		if(otf.getMode() == Mode.HIDDEN)
 			return;
@@ -57,28 +57,28 @@ public final class HackListHUD implements UpdateListener
 		
 		int height = posY + activeHax.size() * 9;
 		
-		if(otf.getMode() == Mode.COUNT
-			|| height > context.getScaledWindowHeight())
-			drawCounter(context);
+		if(otf.getMode() == Mode.COUNT || height > extractor.guiHeight())
+			drawCounter(extractor);
 		else
-			drawHackList(context, partialTicks);
+			drawHackList(extractor, partialTicks);
 	}
 	
-	private void drawCounter(DrawContext context)
+	private void drawCounter(GuiGraphicsExtractor extractor)
 	{
 		long size = activeHax.stream().filter(e -> e.hack.isEnabled()).count();
 		String s = size + " hack" + (size != 1 ? "s" : "") + " active";
-		drawString(context, s);
+		drawString(extractor, s);
 	}
 	
-	private void drawHackList(DrawContext context, float partialTicks)
+	private void drawHackList(GuiGraphicsExtractor extractor,
+		float partialTicks)
 	{
 		if(otf.isAnimations())
 			for(HackListEntry e : activeHax)
-				drawWithOffset(context, e, partialTicks);
+				drawWithOffset(extractor, e, partialTicks);
 		else
 			for(HackListEntry e : activeHax)
-				drawString(context, e.hack.getRenderName());
+				drawString(extractor, e.hack.getRenderName());
 	}
 	
 	public void updateState(Hack hack)
@@ -129,33 +129,33 @@ public final class HackListHUD implements UpdateListener
 		}
 	}
 	
-	private void drawString(DrawContext context, String s)
+	private void drawString(GuiGraphicsExtractor extractor, String s)
 	{
-		TextRenderer tr = WurstClient.MC.textRenderer;
+		Font tr = WurstClient.MC.font;
 		int posX;
 		
 		if(otf.getPosition() == Position.LEFT)
 			posX = 2;
 		else
 		{
-			int screenWidth = context.getScaledWindowWidth();
-			int stringWidth = tr.getWidth(s);
+			int screenWidth = extractor.guiWidth();
+			int stringWidth = tr.width(s);
 			
 			posX = screenWidth - stringWidth - 2;
 		}
 		
-		context.drawText(tr, s, posX + 1, posY + 1, Colors.BLACK, false);
-		context.state.goUpLayer();
-		context.drawText(tr, s, posX, posY, textColor | Colors.BLACK, false);
-		context.state.goDownLayer();
+		extractor.text(tr, s, posX + 1, posY + 1, CommonColors.BLACK, false);
+		extractor.guiRenderState.up();
+		extractor.text(tr, s, posX, posY, textColor | CommonColors.BLACK,
+			false);
 		
 		posY += 9;
 	}
 	
-	private void drawWithOffset(DrawContext context, HackListEntry e,
+	private void drawWithOffset(GuiGraphicsExtractor extractor, HackListEntry e,
 		float partialTicks)
 	{
-		TextRenderer tr = WurstClient.MC.textRenderer;
+		Font tr = WurstClient.MC.font;
 		String s = e.hack.getRenderName();
 		
 		float offset =
@@ -166,18 +166,17 @@ public final class HackListHUD implements UpdateListener
 			posX = 2 - 5 * offset;
 		else
 		{
-			int screenWidth = context.getScaledWindowWidth();
-			int stringWidth = tr.getWidth(s);
+			int screenWidth = extractor.guiWidth();
+			int stringWidth = tr.width(s);
 			
 			posX = screenWidth - stringWidth - 2 + 5 * offset;
 		}
 		
 		int alpha = (int)(255 * (1 - offset / 4)) << 24;
-		context.drawText(tr, s, (int)posX + 1, posY + 1, 0x04000000 | alpha,
+		extractor.text(tr, s, (int)posX + 1, posY + 1, 0x04000000 | alpha,
 			false);
-		context.state.goUpLayer();
-		context.drawText(tr, s, (int)posX, posY, textColor | alpha, false);
-		context.state.goDownLayer();
+		extractor.guiRenderState.up();
+		extractor.text(tr, s, (int)posX, posY, textColor | alpha, false);
 		
 		posY += 9;
 	}

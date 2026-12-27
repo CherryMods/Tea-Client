@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -10,14 +10,15 @@ package net.wurstclient.hacks;
 import java.util.ArrayList;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import net.minecraft.world.entity.Avatar;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Interaction;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.events.CameraTransformViewBobbingListener;
@@ -65,9 +66,10 @@ public final class MobEspHack extends Hack implements UpdateListener,
 			FilterAllaysSetting.genericVision(false),
 			FilterInvisibleSetting.genericVision(false),
 			FilterNamedSetting.genericVision(false),
-			FilterArmorStandsSetting.genericVision(true));
+			FilterArmorStandsSetting.genericVision(true),
+			FilterInteractionsSetting.genericVision(false));
 	
-	private final ArrayList<LivingEntity> mobs = new ArrayList<>();
+	private final ArrayList<Entity> mobs = new ArrayList<>();
 	
 	public MobEspHack()
 	{
@@ -99,11 +101,9 @@ public final class MobEspHack extends Hack implements UpdateListener,
 	{
 		mobs.clear();
 		
-		Stream<LivingEntity> stream = StreamSupport
-			.stream(MC.world.getEntities().spliterator(), false)
-			.filter(LivingEntity.class::isInstance).map(e -> (LivingEntity)e)
-			.filter(e -> !(e instanceof PlayerEntity))
-			.filter(e -> !e.isRemoved() && e.getHealth() > 0);
+		Stream<Entity> stream = EntityUtils.getAliveEntities()
+			.filter(e -> e instanceof LivingEntity || e instanceof Interaction)
+			.filter(e -> !(e instanceof Avatar));
 		
 		stream = entityFilters.applyTo(stream);
 		
@@ -119,17 +119,17 @@ public final class MobEspHack extends Hack implements UpdateListener,
 	}
 	
 	@Override
-	public void onRender(MatrixStack matrixStack, float partialTicks)
+	public void onRender(PoseStack matrixStack, float partialTicks)
 	{
 		if(style.hasBoxes())
 		{
 			double extraSize = boxSize.getExtraSize() / 2;
 			
 			ArrayList<ColoredBox> boxes = new ArrayList<>(mobs.size());
-			for(LivingEntity e : mobs)
+			for(Entity e : mobs)
 			{
-				Box box = EntityUtils.getLerpedBox(e, partialTicks)
-					.offset(0, extraSize, 0).expand(extraSize);
+				AABB box = EntityUtils.getLerpedBox(e, partialTicks)
+					.move(0, extraSize, 0).inflate(extraSize);
 				boxes.add(new ColoredBox(box, getColor(e)));
 			}
 			
@@ -139,9 +139,9 @@ public final class MobEspHack extends Hack implements UpdateListener,
 		if(style.hasLines())
 		{
 			ArrayList<ColoredPoint> ends = new ArrayList<>(mobs.size());
-			for(LivingEntity e : mobs)
+			for(Entity e : mobs)
 			{
-				Vec3d point =
+				Vec3 point =
 					EntityUtils.getLerpedBox(e, partialTicks).getCenter();
 				ends.add(new ColoredPoint(point, getColor(e)));
 			}
@@ -150,11 +150,11 @@ public final class MobEspHack extends Hack implements UpdateListener,
 		}
 	}
 	
-	private int getColor(LivingEntity e)
+	private int getColor(Entity e)
 	{
 		float f = MC.player.distanceTo(e) / 20F;
-		float r = MathHelper.clamp(2 - f, 0, 1);
-		float g = MathHelper.clamp(f, 0, 1);
+		float r = Math.clamp(2 - f, 0, 1);
+		float g = Math.clamp(f, 0, 1);
 		float[] rgb = {r, g, 0};
 		return RenderUtils.toIntColor(rgb, 0.5F);
 	}

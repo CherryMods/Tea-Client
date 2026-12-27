@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,21 +7,22 @@
  */
 package net.wurstclient.clickgui.components;
 
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.wurstclient.clickgui.ClickGui;
 import net.wurstclient.clickgui.Component;
 import net.wurstclient.clickgui.screens.EditSliderScreen;
 import net.wurstclient.settings.SliderSetting;
 import net.wurstclient.util.RenderUtils;
+import net.wurstclient.util.text.WText;
 
 public final class SliderComponent extends Component
 {
 	private static final ClickGui GUI = WURST.getGui();
-	private static final TextRenderer TR = MC.textRenderer;
+	private static final Font TR = MC.font;
 	private static final int TEXT_HEIGHT = 11;
 	
 	private final SliderSetting setting;
@@ -35,22 +36,25 @@ public final class SliderComponent extends Component
 	}
 	
 	@Override
-	public void handleMouseClick(double mouseX, double mouseY, int mouseButton)
+	public void handleMouseClick(double mouseX, double mouseY, int mouseButton,
+		MouseButtonEvent context)
 	{
+		boolean hasControlDown = context.hasControlDown();
 		if(mouseY < getY() + 11)
 			return;
 		
 		switch(mouseButton)
 		{
-			case GLFW.GLFW_MOUSE_BUTTON_LEFT:
-			if(Screen.hasControlDown())
-				MC.setScreen(new EditSliderScreen(MC.currentScreen, setting));
+			case InputConstants.MOUSE_BUTTON_LEFT:
+			if(hasControlDown)
+				MC.gui
+					.setScreen(new EditSliderScreen(MC.gui.screen(), setting));
 			else
 				dragging = true;
 			break;
 			
-			case GLFW.GLFW_MOUSE_BUTTON_RIGHT:
-			setting.setValue(setting.getDefaultValue());
+			case InputConstants.MOUSE_BUTTON_RIGHT:
+			setting.resetToDefault();
 			break;
 		}
 	}
@@ -78,7 +82,7 @@ public final class SliderComponent extends Component
 	}
 	
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY,
+	public void render(GuiGraphicsExtractor extractor, int mouseX, int mouseY,
 		float partialTicks)
 	{
 		int x1 = getX();
@@ -114,10 +118,10 @@ public final class SliderComponent extends Component
 		
 		// background (around the rail)
 		int bgColor = RenderUtils.toIntColor(GUI.getBgColor(), opacity);
-		RenderUtils.fill2D(context, x1, y1, x2, y4, bgColor);
-		RenderUtils.fill2D(context, x1, y5, x2, y2, bgColor);
-		RenderUtils.fill2D(context, x1, y4, x3, y5, bgColor);
-		RenderUtils.fill2D(context, x4, y4, x2, y5, bgColor);
+		RenderUtils.fill2D(extractor, x1, y1, x2, y4, bgColor);
+		RenderUtils.fill2D(extractor, x1, y5, x2, y2, bgColor);
+		RenderUtils.fill2D(extractor, x1, y4, x3, y5, bgColor);
+		RenderUtils.fill2D(extractor, x4, y4, x2, y5, bgColor);
 		
 		// limit
 		float xl1 = x3;
@@ -130,17 +134,17 @@ public final class SliderComponent extends Component
 			
 			int limitColor =
 				RenderUtils.toIntColor(new float[]{1, 0, 0}, railOpacity);
-			RenderUtils.fill2D(context, x3, y4, xl1, y5, limitColor);
-			RenderUtils.fill2D(context, xl2, y4, x4, y5, limitColor);
+			RenderUtils.fill2D(extractor, x3, y4, xl1, y5, limitColor);
+			RenderUtils.fill2D(extractor, xl2, y4, x4, y5, limitColor);
 		}
 		
 		// rail
-		RenderUtils.fill2D(context, xl1, y4, xl2, y5,
+		RenderUtils.fill2D(extractor, xl1, y4, xl2, y5,
 			RenderUtils.toIntColor(GUI.getBgColor(), railOpacity));
-		RenderUtils.drawBorder2D(context, x3, y4, x4, y5,
+		RenderUtils.drawBorder2D(extractor, x3, y4, x4, y5,
 			RenderUtils.toIntColor(GUI.getAcColor(), 0.5F));
 		
-		context.state.goUpLayer();
+		extractor.guiRenderState.up();
 		
 		// knob
 		float xk1 = x1 + (x2 - x1 - 8) * (float)setting.getPercentage();
@@ -149,18 +153,16 @@ public final class SliderComponent extends Component
 		float yk2 = y2 - 1.5F;
 		int knobColor = grayedOut ? 0xC0808080 : RenderUtils
 			.toIntColor(setting.getKnobColor(), hSlider ? 1 : 0.75F);
-		RenderUtils.fill2D(context, xk1, yk1, xk2, yk2, knobColor);
-		RenderUtils.drawBorder2D(context, xk1, yk1, xk2, yk2, 0x80101010);
+		RenderUtils.fill2D(extractor, xk1, yk1, xk2, yk2, knobColor);
+		RenderUtils.drawBorder2D(extractor, xk1, yk1, xk2, yk2, 0x80101010);
 		
 		// text
 		String name = setting.getName();
 		String value = setting.getValueString();
-		int valueWidth = TR.getWidth(value);
+		int valueWidth = TR.width(value);
 		int txtColor = GUI.getTxtColor();
-		context.drawText(TR, name, x1, y1 + 2, txtColor, false);
-		context.drawText(TR, value, x2 - valueWidth, y1 + 2, txtColor, false);
-		
-		context.state.goDownLayer();
+		extractor.text(TR, name, x1, y1 + 2, txtColor, false);
+		extractor.text(TR, value, x2 - valueWidth, y1 + 2, txtColor, false);
 	}
 	
 	private String getTextTooltip()
@@ -180,18 +182,19 @@ public final class SliderComponent extends Component
 	
 	private String getSliderTooltip()
 	{
-		String tooltip =
-			"\u00a7e[ctrl]\u00a7r+\u00a7e[left-click]\u00a7r for precise input\n";
-		tooltip += "\u00a7e[right-click]\u00a7r to reset";
-		return tooltip;
+		return WText
+			.translated("gui.wurst.generic.ctrl_left_click_for_precise_input")
+			.append(WText.literal("\n"))
+			.append(WText.translated("gui.wurst.generic.right_click_to_reset"))
+			.toString();
 	}
 	
 	@Override
 	public int getDefaultWidth()
 	{
-		int nameWitdh = TR.getWidth(setting.getName());
-		int valueWidth = TR.getWidth(setting.getValueString());
-		return nameWitdh + valueWidth + 6;
+		int nameWidth = TR.width(setting.getName());
+		int valueWidth = TR.width(setting.getValueString());
+		return nameWidth + valueWidth + 6;
 	}
 	
 	@Override

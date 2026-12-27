@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -10,17 +10,19 @@ package net.wurstclient.navigator;
 import java.util.Set;
 import java.util.function.Supplier;
 
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
 import net.wurstclient.WurstClient;
 import net.wurstclient.clickgui.ClickGui;
+import net.wurstclient.keybinds.Keybind;
 import net.wurstclient.keybinds.PossibleKeybind;
 
 public class NavigatorNewKeybindScreen extends NavigatorScreen
@@ -31,7 +33,8 @@ public class NavigatorNewKeybindScreen extends NavigatorScreen
 	private PossibleKeybind selectedCommand;
 	private String selectedKey = "key.keyboard.unknown";
 	private String text = "";
-	private ButtonWidget okButton;
+	private Button okButton;
+	private Button cancelButton;
 	private boolean choosingKey;
 	
 	public NavigatorNewKeybindScreen(Set<PossibleKeybind> possibleKeybinds,
@@ -45,8 +48,8 @@ public class NavigatorNewKeybindScreen extends NavigatorScreen
 	protected void onResize()
 	{
 		// OK button
-		okButton = new ButtonWidget(width / 2 - 151, height - 65, 149, 18,
-			Text.literal("OK"), b -> {
+		okButton = new Button(width / 2 - 151, height - 65, 149, 18,
+			Component.literal("OK"), b -> {
 				if(choosingKey)
 				{
 					String newCommands = selectedCommand.getCommand();
@@ -61,7 +64,7 @@ public class NavigatorNewKeybindScreen extends NavigatorScreen
 					
 					WurstClient.INSTANCE.getNavigator()
 						.addPreference(parent.getFeature().getName());
-					client.setScreen(parent);
+					minecraft.gui.setScreen(parent);
 				}else
 				{
 					choosingKey = true;
@@ -70,43 +73,66 @@ public class NavigatorNewKeybindScreen extends NavigatorScreen
 			}, Supplier::get)
 		{
 			@Override
-			public boolean keyPressed(int keyCode, int scanCode, int modifiers)
+			public boolean keyPressed(KeyEvent context)
 			{
 				// empty method so that pressing Enter won't trigger this button
 				return false;
 			}
+			
+			@Override
+			protected void extractContents(GuiGraphicsExtractor drawContext)
+			{
+				extractDefaultSprite(drawContext);
+				extractDefaultLabel(drawContext.textRendererForWidget(this,
+					GuiGraphicsExtractor.HoveredTextEffects.NONE));
+			}
 		};
 		okButton.active = selectedCommand != null;
-		addDrawableChild(okButton);
+		addRenderableWidget(okButton);
 		
-		// cancel button
-		addDrawableChild(ButtonWidget
-			.builder(Text.literal("Cancel"),
-				b -> WurstClient.MC.setScreen(parent))
-			.dimensions(width / 2 + 2, height - 65, 149, 18).build());
+		// Cancel button
+		cancelButton = Button
+			.builder(Component.literal("Cancel"),
+				b -> WurstClient.MC.gui.setScreen(parent))
+			.bounds(width / 2 + 2, height - 65, 149, 18).build();
+		addRenderableWidget(cancelButton);
 	}
 	
 	@Override
-	protected void onKeyPress(int keyCode, int scanCode, int int_3)
+	protected void onKeyPress(KeyEvent context)
 	{
 		if(choosingKey)
 		{
-			selectedKey =
-				InputUtil.fromKeyCode(keyCode, scanCode).getTranslationKey();
+			selectedKey = InputConstants.getKey(context).getName();
 			okButton.active = !selectedKey.equals("key.keyboard.unknown");
 			
-		}else if(keyCode == GLFW.GLFW_KEY_ESCAPE
-			|| keyCode == GLFW.GLFW_KEY_BACKSPACE)
-			client.setScreen(parent);
+		}else if(context.key() == InputConstants.KEY_ESCAPE
+			|| context.key() == InputConstants.KEY_BACKSPACE)
+			minecraft.gui.setScreen(parent);
 	}
 	
 	@Override
-	protected void onMouseClick(double x, double y, int button)
+	protected void onMouseClick(MouseButtonEvent context)
 	{
-		// back button
-		if(button == GLFW.GLFW_MOUSE_BUTTON_4)
+		int mouseX = (int)context.x();
+		int mouseY = (int)context.y();
+		int button = context.button();
+		
+		// isMouseOver() returns false when OK button is inactive,
+		// so we have to check at a lower level.
+		if(choosingKey && !okButton.getRectangle().containsPoint(mouseX, mouseY)
+			&& !cancelButton.isMouseOver(mouseX, mouseY))
 		{
-			client.setScreen(parent);
+			selectedKey =
+				InputConstants.Type.MOUSE.getOrCreate(button).getName();
+			okButton.active = !selectedKey.equals("key.keyboard.unknown");
+			return;
+		}
+		
+		// back button
+		if(button == InputConstants.MOUSE_BUTTON_4)
+		{
+			minecraft.gui.setScreen(parent);
 			return;
 		}
 		
@@ -124,10 +150,11 @@ public class NavigatorNewKeybindScreen extends NavigatorScreen
 		// text
 		if(choosingKey)
 		{
-			text = "Now press the key that should trigger this keybind.";
+			text =
+				"Now press the key or mouse button that should trigger this keybind.";
 			if(!selectedKey.equals("key.keyboard.unknown"))
 			{
-				text += "\n\nKey: " + selectedKey.replace("key.keyboard.", "");
+				text += "\n\nKey: " + Keybind.getDisplayKey(selectedKey);
 				String commands =
 					WurstClient.INSTANCE.getKeybinds().getCommands(selectedKey);
 				if(commands != null)
@@ -152,26 +179,25 @@ public class NavigatorNewKeybindScreen extends NavigatorScreen
 	}
 	
 	@Override
-	protected void onRender(DrawContext context, int mouseX, int mouseY,
-		float partialTicks)
+	protected void onRender(GuiGraphicsExtractor extractor, int mouseX,
+		int mouseY, float partialTicks)
 	{
 		ClickGui gui = WurstClient.INSTANCE.getGui();
-		TextRenderer tr = client.textRenderer;
+		Font tr = minecraft.font;
 		int txtColor = gui.getTxtColor();
 		
 		// title bar
-		context.drawCenteredTextWithShadow(tr, "New Keybind", middleX, 32,
-			txtColor);
+		extractor.centeredText(tr, "New Keybind", middleX, 32, txtColor);
 		
 		// background
 		int bgx1 = middleX - 154;
 		int bgx2 = middleX + 154;
 		int bgy1 = 60;
 		int bgy2 = height - 43;
-		boolean noButtons = Screens.getButtons(this).isEmpty();
+		boolean noButtons = Screens.getWidgets(this).isEmpty();
 		int bgy3 = bgy2 - (noButtons ? 0 : 24);
 		
-		context.enableScissor(bgx1, bgy1, bgx2, bgy3);
+		extractor.enableScissor(bgx1, bgy1, bgx2, bgy3);
 		
 		// possible keybinds
 		if(!choosingKey)
@@ -204,32 +230,30 @@ public class NavigatorNewKeybindScreen extends NavigatorScreen
 					buttonColor = 0x40404040;
 				
 				// button
-				drawBox(context, x1, y1, x2, y2, buttonColor);
+				drawBox(extractor, x1, y1, x2, y2, buttonColor);
 				
 				// text
-				context.state.goUpLayer();
-				context.drawTextWithShadow(tr, pkb.getDescription(), x1 + 1,
-					y1 + 1, txtColor);
-				context.drawTextWithShadow(tr, pkb.getCommand(), x1 + 1,
-					y1 + 1 + tr.fontHeight, txtColor);
-				context.state.goDownLayer();
+				extractor.guiRenderState.up();
+				extractor.text(tr, pkb.getDescription(), x1 + 1, y1 + 1,
+					txtColor);
+				extractor.text(tr, pkb.getCommand(), x1 + 1,
+					y1 + 1 + tr.lineHeight, txtColor);
 			}
 		}
 		
 		// text
 		int textY = bgy1 + scroll + 2;
-		context.state.goUpLayer();
+		extractor.guiRenderState.up();
 		for(String line : text.split("\n"))
 		{
-			context.drawTextWithShadow(tr, line, bgx1 + 2, textY, txtColor);
-			textY += tr.fontHeight;
+			extractor.text(tr, line, bgx1 + 2, textY, txtColor);
+			textY += tr.lineHeight;
 		}
-		context.state.goDownLayer();
 		
-		context.disableScissor();
+		extractor.disableScissor();
 		
 		// buttons below scissor box
-		for(ClickableWidget button : Screens.getButtons(this))
+		for(AbstractWidget button : Screens.getWidgets(this))
 		{
 			// positions
 			int x1 = button.getX();
@@ -248,14 +272,12 @@ public class NavigatorNewKeybindScreen extends NavigatorScreen
 				buttonColor = 0x40404040;
 			
 			// button
-			drawBox(context, x1, y1, x2, y2, buttonColor);
+			drawBox(extractor, x1, y1, x2, y2, buttonColor);
 			
 			// text
-			context.state.goUpLayer();
-			context.drawCenteredTextWithShadow(tr,
-				button.getMessage().getString(), (x1 + x2) / 2, y1 + 5,
-				txtColor);
-			context.state.goDownLayer();
+			extractor.guiRenderState.up();
+			extractor.centeredText(tr, button.getMessage().getString(),
+				(x1 + x2) / 2, y1 + 5, txtColor);
 		}
 	}
 	

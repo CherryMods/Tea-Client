@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -11,15 +11,14 @@ import java.util.Comparator;
 import java.util.Objects;
 import java.util.stream.Stream;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.client.network.ClientPlayerInteractionManager;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.events.HandleBlockBreakingListener;
@@ -28,16 +27,15 @@ import net.wurstclient.events.RenderListener;
 import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.Hack;
 import net.wurstclient.hacks.nukers.CommonNukerSettings;
-import net.wurstclient.mixinterface.IKeyBinding;
+import net.wurstclient.mixinterface.IKeyMapping;
+import net.wurstclient.settings.AttackSwingSetting;
+import net.wurstclient.settings.AttackSwingSetting.AttackSwing;
 import net.wurstclient.settings.SliderSetting;
 import net.wurstclient.settings.SliderSetting.ValueDisplay;
-import net.wurstclient.settings.SwingHandSetting;
-import net.wurstclient.settings.SwingHandSetting.SwingHand;
 import net.wurstclient.util.BlockBreaker;
 import net.wurstclient.util.BlockBreaker.BlockBreakingParams;
 import net.wurstclient.util.BlockUtils;
 import net.wurstclient.util.OverlayRenderer;
-import net.wurstclient.util.RotationUtils;
 
 @SearchTags({"LegitNuker", "nuker legit", "legit nuker"})
 public final class NukerLegitHack extends Hack
@@ -49,9 +47,9 @@ public final class NukerLegitHack extends Hack
 	private final CommonNukerSettings commonSettings =
 		new CommonNukerSettings();
 	
-	private final SwingHandSetting swingHand =
-		SwingHandSetting.withoutOffOption(
-			SwingHandSetting.genericMiningDescription(this), SwingHand.CLIENT);
+	private final AttackSwingSetting attackSwing = AttackSwingSetting
+		.withoutOffOption(AttackSwingSetting.genericMiningDescription(this),
+			AttackSwing.CLIENT);
 	
 	private final OverlayRenderer overlay = new OverlayRenderer();
 	private BlockPos currentBlock;
@@ -62,7 +60,7 @@ public final class NukerLegitHack extends Hack
 		setCategory(Category.BLOCKS);
 		addSetting(range);
 		commonSettings.getSettings().forEach(this::addSetting);
-		addSetting(swingHand);
+		addSetting(attackSwing);
 	}
 	
 	@Override
@@ -96,8 +94,8 @@ public final class NukerLegitHack extends Hack
 		EVENTS.remove(RenderListener.class, this);
 		
 		// resets
-		IKeyBinding.get(MC.options.attackKey).resetPressedState();
-		MC.interactionManager.cancelBlockBreaking();
+		IKeyMapping.get(MC.options.keyAttack).resetDownState();
+		MC.gameMode.stopDestroyBlock();
 		overlay.resetProgress();
 		currentBlock = null;
 		commonSettings.reset();
@@ -117,16 +115,15 @@ public final class NukerLegitHack extends Hack
 		// Ignore the attack cooldown because opening any screen
 		// will set it to 10k ticks.
 		
-		if(MC.player.isRiding())
+		if(MC.player.isHandsBusy())
 		{
 			overlay.resetProgress();
-			MC.interactionManager.cancelBlockBreaking();
+			MC.gameMode.stopDestroyBlock();
 			return;
 		}
 		
-		Vec3d eyesVec = RotationUtils.getEyesPos();
-		BlockPos eyesBlock = BlockPos.ofFloored(eyesVec);
-		double maxRange = MC.player.getBlockInteractionRange() + 1;
+		BlockPos eyesBlock = BlockPos.containing(MC.player.getEyePosition());
+		double maxRange = MC.player.blockInteractionRange() + 1;
 		double rangeSq = commonSettings.isSphereShape() ? range.getValueSq()
 			: maxRange * maxRange;
 		int blockRange = range.getValueCeil();
@@ -146,7 +143,7 @@ public final class NukerLegitHack extends Hack
 		// reset if no block was found
 		if(currentBlock == null)
 		{
-			IKeyBinding.get(MC.options.attackKey).resetPressedState();
+			IKeyMapping.get(MC.options.keyAttack).resetDownState();
 			overlay.resetProgress();
 		}
 		
@@ -155,24 +152,23 @@ public final class NukerLegitHack extends Hack
 	
 	private boolean breakBlock(BlockBreakingParams params)
 	{
-		ClientPlayerInteractionManager im = MC.interactionManager;
+		MultiPlayerGameMode im = MC.gameMode;
 		
 		WURST.getRotationFaker().faceVectorClient(params.hitVec());
-		HitResult hitResult = MC.crosshairTarget;
-		if(hitResult == null || hitResult.getType() != HitResult.Type.BLOCK
-			|| !(hitResult instanceof BlockHitResult bHitResult))
+		if(!(MC.hitResult instanceof BlockHitResult bHitResult)
+			|| bHitResult.getType() != HitResult.Type.BLOCK)
 		{
-			im.cancelBlockBreaking();
+			im.stopDestroyBlock();
 			return true;
 		}
 		
 		BlockPos pos = bHitResult.getBlockPos();
-		BlockState state = MC.world.getBlockState(pos);
-		Direction side = bHitResult.getSide();
+		BlockState state = MC.level.getBlockState(pos);
+		Direction side = bHitResult.getDirection();
 		if(state.isAir() || !params.pos().equals(pos)
 			|| !params.side().equals(side))
 		{
-			im.cancelBlockBreaking();
+			im.stopDestroyBlock();
 			return true;
 		}
 		
@@ -182,14 +178,13 @@ public final class NukerLegitHack extends Hack
 			// This case doesn't cancel block breaking in vanilla Minecraft.
 			return true;
 		
-		if(!im.isBreakingBlock())
-			im.attackBlock(pos, side);
+		if(!im.isDestroying())
+			im.startDestroyBlock(pos, side);
 		
-		if(im.updateBlockBreakingProgress(pos, side))
+		if(im.continueDestroyBlock(pos, side))
 		{
-			MC.particleManager.addBlockBreakingParticles(pos, side);
-			swingHand.swing(Hand.MAIN_HAND);
-			MC.options.attackKey.setPressed(true);
+			attackSwing.swing();
+			MC.options.keyAttack.setDown(true);
 		}
 		
 		return true;
@@ -204,7 +199,7 @@ public final class NukerLegitHack extends Hack
 	}
 	
 	@Override
-	public void onRender(MatrixStack matrixStack, float partialTicks)
+	public void onRender(PoseStack matrixStack, float partialTicks)
 	{
 		overlay.render(matrixStack, partialTicks, currentBlock);
 	}

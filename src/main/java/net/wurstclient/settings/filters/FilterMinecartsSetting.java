@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,19 +7,20 @@
  */
 package net.wurstclient.settings.filters;
 
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.vehicle.AbstractMinecartEntity;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
+import net.wurstclient.util.text.WText;
 
 public final class FilterMinecartsSetting extends EntityFilterCheckbox
 {
-	public FilterMinecartsSetting(String description, boolean checked)
+	public FilterMinecartsSetting(WText description, boolean checked)
 	{
 		super("Filter minecarts", description, checked);
 	}
 	
 	@Override
-	public boolean test(Entity e)
+	protected boolean filtersOut(Entity e)
 	{
-		return !(e instanceof AbstractMinecartEntity);
+		return e instanceof AbstractMinecart;
 	}
 }

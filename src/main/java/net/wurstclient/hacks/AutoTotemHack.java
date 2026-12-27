@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,16 +7,16 @@
  */
 package net.wurstclient.hacks;
 
-import net.minecraft.client.gui.screen.ingame.CreativeInventoryScreen;
-import net.minecraft.client.gui.screen.ingame.HandledScreen;
-import net.minecraft.client.gui.screen.ingame.InventoryScreen;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.Hack;
-import net.wurstclient.mixinterface.IClientPlayerInteractionManager;
+import net.wurstclient.mixinterface.IMultiPlayerGameMode;
 import net.wurstclient.settings.CheckboxSetting;
 import net.wurstclient.settings.SliderSetting;
 import net.wurstclient.settings.SliderSetting.ValueDisplay;
@@ -87,7 +87,7 @@ public final class AutoTotemHack extends Hack implements UpdateListener
 		
 		int nextTotemSlot = searchForTotems();
 		
-		if(isTotem(MC.player.getOffHandStack()))
+		if(isTotem(MC.player.getOffhandItem()))
 		{
 			wasTotemInOffhand = true;
 			return;
@@ -107,9 +107,9 @@ public final class AutoTotemHack extends Hack implements UpdateListener
 			return;
 		
 		// don't move items while a container is open
-		if(MC.currentScreen instanceof HandledScreen
-			&& !(MC.currentScreen instanceof InventoryScreen
-				|| MC.currentScreen instanceof CreativeInventoryScreen))
+		if(MC.gui.screen() instanceof AbstractContainerScreen
+			&& !(MC.gui.screen() instanceof InventoryScreen
+				|| MC.gui.screen() instanceof CreativeModeInventoryScreen))
 			return;
 		
 		if(timer > 0)
@@ -123,11 +123,11 @@ public final class AutoTotemHack extends Hack implements UpdateListener
 	
 	private void moveToOffhand(int itemSlot)
 	{
-		boolean offhandEmpty = MC.player.getOffHandStack().isEmpty();
+		boolean offhandEmpty = MC.player.getOffhandItem().isEmpty();
 		
-		IClientPlayerInteractionManager im = IMC.getInteractionManager();
-		im.windowClick_PICKUP(itemSlot);
-		im.windowClick_PICKUP(45);
+		IMultiPlayerGameMode gm = IMC.getGameMode();
+		gm.windowClick_PICKUP(itemSlot);
+		gm.windowClick_PICKUP(45);
 		
 		if(!offhandEmpty)
 			nextTickSlot = itemSlot;
@@ -138,8 +138,8 @@ public final class AutoTotemHack extends Hack implements UpdateListener
 		if(nextTickSlot == -1)
 			return;
 		
-		IClientPlayerInteractionManager im = IMC.getInteractionManager();
-		im.windowClick_PICKUP(nextTickSlot);
+		IMultiPlayerGameMode gm = IMC.getGameMode();
+		gm.windowClick_PICKUP(nextTickSlot);
 		nextTickSlot = -1;
 	}
 	
@@ -155,6 +155,6 @@ public final class AutoTotemHack extends Hack implements UpdateListener
 	
 	private boolean isTotem(ItemStack stack)
 	{
-		return stack.isOf(Items.TOTEM_OF_UNDYING);
+		return stack.is(Items.TOTEM_OF_UNDYING);
 	}
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -8,177 +8,297 @@
 package net.wurstclient.hacks;
 
 import java.awt.Color;
+import java.util.Optional;
 
-import net.minecraft.client.network.ClientPlayerEntity;
-import net.minecraft.client.option.GameOptions;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
-import net.wurstclient.events.*;
+import net.wurstclient.events.CameraTransformViewBobbingListener;
+import net.wurstclient.events.MouseScrollListener;
+import net.wurstclient.events.RenderListener;
+import net.wurstclient.events.UpdateListener;
+import net.wurstclient.events.VisGraphListener;
 import net.wurstclient.hack.DontSaveState;
 import net.wurstclient.hack.Hack;
-import net.wurstclient.mixinterface.IKeyBinding;
+import net.wurstclient.hacks.freecam.FreecamInitialPosSetting;
+import net.wurstclient.hacks.freecam.FreecamInputSetting;
+import net.wurstclient.hacks.freecam.FreecamInputSetting.ApplyInputTo;
+import net.wurstclient.mixinterface.IKeyMapping;
 import net.wurstclient.settings.CheckboxSetting;
 import net.wurstclient.settings.ColorSetting;
+import net.wurstclient.settings.InteractFromSetting;
+import net.wurstclient.settings.InteractFromSetting.InteractFrom;
 import net.wurstclient.settings.SliderSetting;
 import net.wurstclient.settings.SliderSetting.ValueDisplay;
-import net.wurstclient.util.FakePlayerEntity;
+import net.wurstclient.util.EntityUtils;
 import net.wurstclient.util.RenderUtils;
 
 @DontSaveState
 @SearchTags({"free camera", "spectator"})
-public final class FreecamHack extends Hack implements UpdateListener,
-	PacketOutputListener, IsPlayerInWaterListener, AirStrafingSpeedListener,
-	IsPlayerInLavaListener, CameraTransformViewBobbingListener,
-	IsNormalCubeListener, SetOpaqueCubeListener, RenderListener
+public final class FreecamHack extends Hack
+	implements UpdateListener, VisGraphListener,
+	CameraTransformViewBobbingListener, RenderListener, MouseScrollListener
 {
-	private final SliderSetting speed =
-		new SliderSetting("Speed", 1, 0.05, 10, 0.05, ValueDisplay.DECIMAL);
+	private final FreecamInputSetting applyInputTo = new FreecamInputSetting();
+	
+	private final InteractFromSetting interactFrom =
+		new InteractFromSetting(this, InteractFrom.CAMERA);
+	
+	private final SliderSetting horizontalSpeed =
+		new SliderSetting("Horizontal speed",
+			"description.wurst.setting.freecam.horizontal_speed", 1, 0.05, 10,
+			0.05, ValueDisplay.DECIMAL);
+	
+	private final SliderSetting verticalSpeed = new SliderSetting(
+		"Vertical speed", "description.wurst.setting.freecam.vertical_speed", 1,
+		0.05, 5, 0.05,
+		v -> ValueDisplay.DECIMAL.getValueString(getActualVerticalSpeed()));
+	
+	private final CheckboxSetting scrollToChangeSpeed =
+		new CheckboxSetting("Scroll to change speed",
+			"description.wurst.setting.freecam.scroll_to_change_speed", true);
+	
+	private final CheckboxSetting renderSpeed =
+		new CheckboxSetting("Show speed in HackList",
+			"description.wurst.setting.freecam.show_speed_in_hacklist", true);
+	
+	private final FreecamInitialPosSetting initialPos =
+		new FreecamInitialPosSetting();
 	
 	private final CheckboxSetting tracer = new CheckboxSetting("Tracer",
-		"Draws a line to your character's actual position.", false);
+		"description.wurst.setting.freecam.tracer", false);
 	
 	private final ColorSetting color =
 		new ColorSetting("Tracer color", Color.WHITE);
 	
-	private FakePlayerEntity fakePlayer;
+	private final CheckboxSetting hideHand = new CheckboxSetting("Hide hand",
+		"description.wurst.setting.freecam.hide_hand", true);
+	
+	private final CheckboxSetting disableOnDamage =
+		new CheckboxSetting("Disable on damage",
+			"description.wurst.setting.freecam.disable_on_damage", true);
+	
+	private final CheckboxSetting reloadChunks =
+		new CheckboxSetting("Reload chunks",
+			"description.wurst.setting.freecam.reload_chunks", true);
+	
+	private Vec3 camPos;
+	private Vec3 prevCamPos;
+	private float camYaw;
+	private float camPitch;
+	private float lastHealth;
 	
 	public FreecamHack()
 	{
 		super("Freecam");
 		setCategory(Category.RENDER);
-		addSetting(speed);
+		addSetting(applyInputTo);
+		addSetting(interactFrom);
+		addSetting(horizontalSpeed);
+		addSetting(verticalSpeed);
+		addSetting(scrollToChangeSpeed);
+		addSetting(renderSpeed);
+		addSetting(initialPos);
 		addSetting(tracer);
 		addSetting(color);
+		addSetting(hideHand);
+		addSetting(disableOnDamage);
+		addSetting(reloadChunks);
+	}
+	
+	@Override
+	public String getRenderName()
+	{
+		if(!renderSpeed.isChecked())
+			return getName();
+		
+		return getName() + " [" + horizontalSpeed.getValueString() + ", "
+			+ verticalSpeed.getValueString() + "]";
 	}
 	
 	@Override
 	protected void onEnable()
 	{
+		Entity cameraEntity =
+			Optional.ofNullable(MC.getCameraEntity()).orElse(MC.player);
+		
+		WURST.getHax().remoteViewHack.setEnabled(false);
+		
 		EVENTS.add(UpdateListener.class, this);
-		EVENTS.add(PacketOutputListener.class, this);
-		EVENTS.add(IsPlayerInWaterListener.class, this);
-		EVENTS.add(IsPlayerInLavaListener.class, this);
-		EVENTS.add(AirStrafingSpeedListener.class, this);
+		EVENTS.add(VisGraphListener.class, this);
 		EVENTS.add(CameraTransformViewBobbingListener.class, this);
-		EVENTS.add(IsNormalCubeListener.class, this);
-		EVENTS.add(SetOpaqueCubeListener.class, this);
 		EVENTS.add(RenderListener.class, this);
+		EVENTS.add(MouseScrollListener.class, this);
 		
-		fakePlayer = new FakePlayerEntity();
-		
-		GameOptions opt = MC.options;
-		KeyBinding[] bindings = {opt.forwardKey, opt.backKey, opt.leftKey,
-			opt.rightKey, opt.jumpKey, opt.sneakKey};
-		
-		for(KeyBinding binding : bindings)
-			IKeyBinding.get(binding).resetPressedState();
+		lastHealth = Float.MIN_VALUE;
+		camPos = initialPos.getSelected().getPos(cameraEntity);
+		prevCamPos = camPos;
+		camYaw = cameraEntity.getViewYRot(1);
+		camPitch = cameraEntity.getViewXRot(1);
 	}
 	
 	@Override
 	protected void onDisable()
 	{
 		EVENTS.remove(UpdateListener.class, this);
-		EVENTS.remove(PacketOutputListener.class, this);
-		EVENTS.remove(IsPlayerInWaterListener.class, this);
-		EVENTS.remove(IsPlayerInLavaListener.class, this);
-		EVENTS.remove(AirStrafingSpeedListener.class, this);
+		EVENTS.remove(VisGraphListener.class, this);
 		EVENTS.remove(CameraTransformViewBobbingListener.class, this);
-		EVENTS.remove(IsNormalCubeListener.class, this);
-		EVENTS.remove(SetOpaqueCubeListener.class, this);
 		EVENTS.remove(RenderListener.class, this);
+		EVENTS.remove(MouseScrollListener.class, this);
 		
-		fakePlayer.resetPlayerPosition();
-		fakePlayer.despawn();
-		
-		ClientPlayerEntity player = MC.player;
-		player.setVelocity(Vec3d.ZERO);
-		
-		MC.worldRenderer.reload();
+		if(reloadChunks.isChecked())
+			MC.levelExtractor.allChanged();
 	}
 	
 	@Override
 	public void onUpdate()
 	{
-		ClientPlayerEntity player = MC.player;
-		player.setVelocity(Vec3d.ZERO);
-		player.getAbilities().flying = false;
+		LocalPlayer player = MC.player;
 		
-		player.setOnGround(false);
-		Vec3d velocity = player.getVelocity();
+		// Check for damage
+		float currentHealth = player.getHealth();
+		if(disableOnDamage.isChecked() && currentHealth < lastHealth)
+		{
+			setEnabled(false);
+			return;
+		}
+		lastHealth = currentHealth;
 		
-		if(MC.options.jumpKey.isPressed())
-			player.setVelocity(velocity.add(0, speed.getValue(), 0));
+		if(!isMovingCamera() || MC.gui.screen() != null)
+		{
+			prevCamPos = camPos;
+			return;
+		}
 		
-		if(MC.options.sneakKey.isPressed())
-			player.setVelocity(velocity.subtract(0, speed.getValue(), 0));
+		// Get movement vector (x=left, y=forward)
+		Vec2 moveVector = player.input.getMoveVector();
+		
+		// Convert to world coordinates
+		double yawRad = MC.gameRenderer.mainCamera().yRot() * Mth.DEG_TO_RAD;
+		double sinYaw = Mth.sin(yawRad);
+		double cosYaw = Mth.cos(yawRad);
+		double offsetX = moveVector.x * cosYaw - moveVector.y * sinYaw;
+		double offsetZ = moveVector.x * sinYaw + moveVector.y * cosYaw;
+		
+		// Calculate vertical offset
+		double offsetY = 0;
+		double vSpeed = getActualVerticalSpeed();
+		if(IKeyMapping.get(MC.options.keyJump).isActuallyDown())
+			offsetY += vSpeed;
+		if(IKeyMapping.get(MC.options.keyShift).isActuallyDown())
+			offsetY -= vSpeed;
+		
+		// Apply to camera
+		Vec3 offsetVec = new Vec3(offsetX, 0, offsetZ)
+			.scale(horizontalSpeed.getValueF()).add(0, offsetY, 0);
+		prevCamPos = camPos;
+		camPos = camPos.add(offsetVec);
+	}
+	
+	private double getActualVerticalSpeed()
+	{
+		return Math.clamp(horizontalSpeed.getValue() * verticalSpeed.getValue(),
+			0.05, 10);
 	}
 	
 	@Override
-	public void onGetAirStrafingSpeed(AirStrafingSpeedEvent event)
+	public void onMouseScroll(double amount)
 	{
-		event.setSpeed(speed.getValueF());
+		if(!isControllingScrollEvents())
+			return;
+		
+		if(amount > 0)
+			horizontalSpeed.increaseValue();
+		else if(amount < 0)
+			horizontalSpeed.decreaseValue();
+	}
+	
+	public boolean isControllingScrollEvents()
+	{
+		return isMovingCamera() && scrollToChangeSpeed.isChecked()
+			&& MC.gui.screen() == null
+			&& !WURST.getOtfs().zoomOtf.isControllingScrollEvents();
+	}
+	
+	public boolean isMovingCamera()
+	{
+		return isEnabled() && applyInputTo.getSelected() == ApplyInputTo.CAMERA;
+	}
+	
+	public boolean isClickingFromCamera()
+	{
+		return isEnabled() && interactFrom.getSelected() == InteractFrom.CAMERA;
 	}
 	
 	@Override
-	public void onSentPacket(PacketOutputEvent event)
+	public void onVisGraph(VisGraphEvent event)
 	{
-		if(event.getPacket() instanceof PlayerMoveC2SPacket)
-			event.cancel();
-	}
-	
-	@Override
-	public void onIsPlayerInWater(IsPlayerInWaterEvent event)
-	{
-		event.setInWater(false);
-	}
-	
-	@Override
-	public void onIsPlayerInLava(IsPlayerInLavaEvent event)
-	{
-		event.setInLava(false);
+		event.cancel();
 	}
 	
 	@Override
 	public void onCameraTransformViewBobbing(
 		CameraTransformViewBobbingEvent event)
 	{
-		if(tracer.isChecked())
-			event.cancel();
-	}
-	
-	@Override
-	public void onIsNormalCube(IsNormalCubeEvent event)
-	{
 		event.cancel();
 	}
 	
 	@Override
-	public void onSetOpaqueCube(SetOpaqueCubeEvent event)
+	public void onRender(PoseStack matrixStack, float partialTicks)
 	{
-		event.cancel();
-	}
-	
-	@Override
-	public void onRender(MatrixStack matrixStack, float partialTicks)
-	{
-		if(fakePlayer == null || !tracer.isChecked())
+		if(!tracer.isChecked())
 			return;
 		
 		int colorI = color.getColorI(0x80);
 		
-		// box
+		// Box
 		double extraSize = 0.05;
-		Box box = fakePlayer.getBoundingBox().offset(0, extraSize, 0)
-			.expand(extraSize);
+		AABB rawBox = EntityUtils.getLerpedBox(MC.player, partialTicks);
+		AABB box = rawBox.move(0, extraSize, 0).inflate(extraSize);
 		RenderUtils.drawOutlinedBox(matrixStack, box, colorI, false);
 		
-		// line
-		RenderUtils.drawTracer(matrixStack, partialTicks,
-			fakePlayer.getBoundingBox().getCenter(), colorI, false);
+		// Line
+		RenderUtils.drawTracer(matrixStack, partialTicks, rawBox.getCenter(),
+			colorI, false);
+	}
+	
+	public boolean shouldHideHand()
+	{
+		return isEnabled() && hideHand.isChecked();
+	}
+	
+	public Vec3 getCamPos(float partialTicks)
+	{
+		return Mth.lerp(partialTicks, prevCamPos, camPos);
+	}
+	
+	public void turn(double deltaYaw, double deltaPitch)
+	{
+		// This needs to be consistent with Entity.turn()
+		camYaw += (float)(deltaYaw * 0.15);
+		camPitch += (float)(deltaPitch * 0.15);
+		camPitch = Math.clamp(camPitch, -90, 90);
+	}
+	
+	public float getCamYaw()
+	{
+		return camYaw;
+	}
+	
+	public float getCamPitch()
+	{
+		return camPitch;
+	}
+	
+	public Vec3 getScaledCamDir(double scale)
+	{
+		return Vec3.directionFromRotation(camPitch, camYaw).scale(scale);
 	}
 }

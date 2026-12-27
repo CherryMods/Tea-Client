@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -10,14 +10,13 @@ package net.wurstclient.hacks;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 import net.wurstclient.Category;
 import net.wurstclient.ai.PathFinder;
 import net.wurstclient.ai.PathPos;
@@ -28,14 +27,13 @@ import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.DontSaveState;
 import net.wurstclient.hack.Hack;
 import net.wurstclient.settings.AttackSpeedSliderSetting;
+import net.wurstclient.settings.AttackSwingSetting;
+import net.wurstclient.settings.AttackSwingSetting.AttackSwing;
 import net.wurstclient.settings.CheckboxSetting;
 import net.wurstclient.settings.PauseAttackOnContainersSetting;
-import net.wurstclient.settings.SwingHandSetting;
-import net.wurstclient.settings.SwingHandSetting.SwingHand;
 import net.wurstclient.settings.filterlists.EntityFilterList;
 import net.wurstclient.settings.filters.*;
 import net.wurstclient.util.EntityUtils;
-import net.wurstclient.util.FakePlayerEntity;
 
 @DontSaveState
 public final class ProtectHack extends Hack
@@ -44,8 +42,8 @@ public final class ProtectHack extends Hack
 	private final AttackSpeedSliderSetting speed =
 		new AttackSpeedSliderSetting();
 	
-	private final SwingHandSetting swingHand = new SwingHandSetting(
-		SwingHandSetting.genericCombatDescription(this), SwingHand.CLIENT);
+	private final AttackSwingSetting attackSwing = new AttackSwingSetting(
+		AttackSwingSetting.genericCombatDescription(this), AttackSwing.CLIENT);
 	
 	private final CheckboxSetting useAi =
 		new CheckboxSetting("Use AI (experimental)", false);
@@ -55,6 +53,7 @@ public final class ProtectHack extends Hack
 	
 	private final EntityFilterList entityFilters =
 		new EntityFilterList(FilterPlayersSetting.genericCombat(false),
+			FilterCreativeSetting.genericCombat(true),
 			FilterSleepingSetting.genericCombat(false),
 			FilterFlyingSetting.genericCombat(0),
 			FilterHostileSetting.genericCombat(false),
@@ -79,9 +78,10 @@ public final class ProtectHack extends Hack
 			FilterAllaysSetting.genericCombat(false),
 			FilterInvisibleSetting.genericCombat(false),
 			FilterNamedSetting.genericCombat(false),
-			FilterShulkerBulletSetting.genericCombat(false),
+			FilterProjectilesSetting.genericCombat(false),
 			FilterArmorStandsSetting.genericCombat(false),
-			FilterCrystalsSetting.genericCombat(true));
+			FilterCrystalsSetting.genericCombat(true),
+			FilterInteractionsSetting.genericCombat(true));
 	
 	private EntityPathFinder pathFinder;
 	private PathProcessor processor;
@@ -99,7 +99,7 @@ public final class ProtectHack extends Hack
 		
 		setCategory(Category.COMBAT);
 		addSetting(speed);
-		addSetting(swingHand);
+		addSetting(attackSwing);
 		addSetting(useAi);
 		addSetting(pauseOnContainers);
 		
@@ -134,16 +134,12 @@ public final class ProtectHack extends Hack
 		// set friend
 		if(friend == null)
 		{
-			Stream<Entity> stream = StreamSupport
-				.stream(MC.world.getEntities().spliterator(), true)
-				.filter(LivingEntity.class::isInstance)
-				.filter(
-					e -> !e.isRemoved() && ((LivingEntity)e).getHealth() > 0)
-				.filter(e -> e != MC.player)
-				.filter(e -> !(e instanceof FakePlayerEntity));
+			Stream<LivingEntity> stream =
+				EntityUtils.getAliveEntities(LivingEntity.class)
+					.filter(EntityUtils.IS_NOT_SELF);
 			friend = stream
-				.min(Comparator
-					.comparingDouble(e -> MC.player.squaredDistanceTo(e)))
+				.min(
+					Comparator.comparingDouble(EntityUtils::distanceToHitboxSq))
 				.orElse(null);
 		}
 		
@@ -169,7 +165,7 @@ public final class ProtectHack extends Hack
 		
 		if(friend != null)
 		{
-			MC.options.forwardKey.setPressed(false);
+			MC.options.keyUp.setDown(false);
 			friend = null;
 		}
 	}
@@ -184,6 +180,7 @@ public final class ProtectHack extends Hack
 		
 		// check if player died, friend died or disappeared
 		if(friend == null || friend.isRemoved()
+			|| MC.level.getEntity(friend.getUUID()) == null
 			|| !(friend instanceof LivingEntity)
 			|| ((LivingEntity)friend).getHealth() <= 0
 			|| MC.player.getHealth() <= 0)
@@ -195,19 +192,18 @@ public final class ProtectHack extends Hack
 		}
 		
 		// set enemy
-		Stream<Entity> stream = EntityUtils.getAttackableEntities()
-			.filter(e -> MC.player.squaredDistanceTo(e) <= 36)
+		Stream<Entity> stream = EntityUtils.getMeleeAttackableEntities()
+			.filter(e -> EntityUtils.distanceToHitboxSq(e) <= 36)
 			.filter(e -> e != friend);
 		
 		stream = entityFilters.applyTo(stream);
 		
 		enemy = stream
-			.min(
-				Comparator.comparingDouble(e -> MC.player.squaredDistanceTo(e)))
+			.min(Comparator.comparingDouble(EntityUtils::distanceToHitboxSq))
 			.orElse(null);
 		
 		Entity target =
-			enemy == null || MC.player.squaredDistanceTo(friend) >= 24 * 24
+			enemy == null || EntityUtils.distanceToHitboxSq(friend) >= 24 * 24
 				? friend : enemy;
 		
 		double distance = target == enemy ? distanceE : distanceF;
@@ -244,35 +240,35 @@ public final class ProtectHack extends Hack
 		}else
 		{
 			// jump if necessary
-			if(MC.player.horizontalCollision && MC.player.isOnGround())
-				MC.player.jump();
+			if(MC.player.horizontalCollision && MC.player.onGround())
+				MC.player.jumpFromGround();
 			
 			// swim up if necessary
-			if(MC.player.isTouchingWater() && MC.player.getY() < target.getY())
-				MC.player.addVelocity(0, 0.04, 0);
+			if(MC.player.isInWater() && MC.player.getY() < target.getY())
+				MC.player.push(0, 0.04, 0);
 			
 			// control height if flying
-			if(!MC.player.isOnGround()
+			if(!MC.player.onGround()
 				&& (MC.player.getAbilities().flying
 					|| WURST.getHax().flightHack.isEnabled())
-				&& MC.player.squaredDistanceTo(target.getX(), MC.player.getY(),
-					target.getZ()) <= MC.player.squaredDistanceTo(
-						MC.player.getX(), target.getY(), MC.player.getZ()))
+				&& MC.player.distanceToSqr(target.getX(), MC.player.getY(),
+					target.getZ()) <= MC.player.distanceToSqr(MC.player.getX(),
+						target.getY(), MC.player.getZ()))
 			{
 				if(MC.player.getY() > target.getY() + 1D)
-					MC.options.sneakKey.setPressed(true);
+					MC.options.keyShift.setDown(true);
 				else if(MC.player.getY() < target.getY() - 1D)
-					MC.options.jumpKey.setPressed(true);
+					MC.options.keyJump.setDown(true);
 			}else
 			{
-				MC.options.sneakKey.setPressed(false);
-				MC.options.jumpKey.setPressed(false);
+				MC.options.keyShift.setDown(false);
+				MC.options.keyJump.setDown(false);
 			}
 			
 			// follow target
 			WURST.getRotationFaker()
 				.faceVectorClient(target.getBoundingBox().getCenter());
-			MC.options.forwardKey.setPressed(MC.player.distanceTo(
+			MC.options.keyUp.setDown(MC.player.distanceTo(
 				target) > (target == friend ? distanceF : distanceE));
 		}
 		
@@ -285,14 +281,14 @@ public final class ProtectHack extends Hack
 				return;
 			
 			// attack enemy
-			MC.interactionManager.attackEntity(MC.player, enemy);
-			swingHand.swing(Hand.MAIN_HAND);
+			MC.gameMode.attack(MC.player, enemy);
+			attackSwing.swing();
 			speed.resetTimer();
 		}
 	}
 	
 	@Override
-	public void onRender(MatrixStack matrixStack, float partialTicks)
+	public void onRender(PoseStack matrixStack, float partialTicks)
 	{
 		if(!useAi.isChecked())
 			return;
@@ -314,7 +310,7 @@ public final class ProtectHack extends Hack
 		
 		public EntityPathFinder(Entity entity, double distance)
 		{
-			super(BlockPos.ofFloored(entity.getPos()));
+			super(BlockPos.containing(entity.position()));
 			this.entity = entity;
 			distanceSq = distance * distance;
 			setThinkTime(1);
@@ -324,7 +320,7 @@ public final class ProtectHack extends Hack
 		protected boolean checkDone()
 		{
 			return done =
-				entity.squaredDistanceTo(Vec3d.ofCenter(current)) <= distanceSq;
+				entity.distanceToSqr(Vec3.atCenterOf(current)) <= distanceSq;
 		}
 		
 		@Override

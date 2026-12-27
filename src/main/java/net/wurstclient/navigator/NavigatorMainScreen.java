@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,16 +7,18 @@
  */
 package net.wurstclient.navigator;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import java.awt.Rectangle;
 import java.util.ArrayList;
 
-import org.lwjgl.glfw.GLFW;
-
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.text.Text;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
 import net.wurstclient.Feature;
 import net.wurstclient.WurstClient;
 import net.wurstclient.clickgui.ClickGui;
@@ -29,7 +31,7 @@ public final class NavigatorMainScreen extends NavigatorScreen
 {
 	private static final ArrayList<Feature> navigatorDisplayList =
 		new ArrayList<>();
-	private TextFieldWidget searchBar;
+	private EditBox searchBar;
 	private String lastSearchText = "";
 	private String tooltip;
 	private int hoveredFeature = -1;
@@ -55,13 +57,13 @@ public final class NavigatorMainScreen extends NavigatorScreen
 		ClickGui gui = WurstClient.INSTANCE.getGui();
 		int txtColor = gui.getTxtColor();
 		
-		TextRenderer tr = WurstClient.MC.textRenderer;
-		searchBar = new TextFieldWidget(tr, 0, 32, 200, 20, Text.literal(""));
-		searchBar.setEditableColor(txtColor);
-		searchBar.setDrawsBackground(false);
+		Font tr = WurstClient.MC.font;
+		searchBar = new EditBox(tr, 0, 32, 200, 20, Component.literal(""));
+		searchBar.setTextColor(txtColor);
+		searchBar.setBordered(false);
 		searchBar.setMaxLength(128);
 		
-		addSelectableChild(searchBar);
+		addWidget(searchBar);
 		setFocused(searchBar);
 		searchBar.setFocused(true);
 		
@@ -70,46 +72,52 @@ public final class NavigatorMainScreen extends NavigatorScreen
 	}
 	
 	@Override
-	protected void onKeyPress(int keyCode, int scanCode, int int_3)
+	protected void onKeyPress(KeyEvent context)
 	{
-		if(keyCode == GLFW.GLFW_KEY_ENTER)
+		int keyCode = context.key();
+		boolean hasShiftDown = context.hasShiftDown();
+		
+		if(keyCode == InputConstants.KEY_RETURN)
 			leftClick(selectedFeature);
 		
-		if(keyCode == GLFW.GLFW_KEY_SPACE)
+		if(keyCode == InputConstants.KEY_SPACE)
 			expand(selectedFeature);
 		
-		if(keyCode == GLFW.GLFW_KEY_RIGHT
-			|| keyCode == GLFW.GLFW_KEY_TAB && !hasShiftDown())
+		if(keyCode == InputConstants.KEY_RIGHT
+			|| keyCode == InputConstants.KEY_TAB && !hasShiftDown)
 		{
 			if(selectedFeature + 1 < navigatorDisplayList.size())
 				selectedFeature++;
 			
-		}else if(keyCode == GLFW.GLFW_KEY_LEFT
-			|| keyCode == GLFW.GLFW_KEY_TAB && hasShiftDown())
+		}else if(keyCode == InputConstants.KEY_LEFT
+			|| keyCode == InputConstants.KEY_TAB && hasShiftDown)
 		{
 			if(selectedFeature - 1 > -1)
 				selectedFeature--;
 			
-		}else if(keyCode == GLFW.GLFW_KEY_DOWN)
+		}else if(keyCode == InputConstants.KEY_DOWN)
 		{
 			if(selectedFeature + 3 < navigatorDisplayList.size())
 				selectedFeature += 3;
 			
-		}else if(keyCode == GLFW.GLFW_KEY_UP)
+		}else if(keyCode == InputConstants.KEY_UP)
 			if(selectedFeature - 3 > -1)
 				selectedFeature -= 3;
 	}
 	
 	@Override
-	protected void onMouseClick(double x, double y, int button)
+	protected void onMouseClick(MouseButtonEvent context)
 	{
+		int button = context.button();
+		boolean hasShiftDown = context.hasShiftDown();
+		
 		if(clickTimer != -1)
 			return;
 		
 		// back button
-		if(button == GLFW.GLFW_MOUSE_BUTTON_4)
+		if(button == InputConstants.MOUSE_BUTTON_4)
 		{
-			WurstClient.MC.setScreen((Screen)null);
+			WurstClient.MC.gui.setScreen((Screen)null);
 			return;
 		}
 		
@@ -117,16 +125,16 @@ public final class NavigatorMainScreen extends NavigatorScreen
 			return;
 		
 		// arrow click, shift click, wheel click
-		if(button == GLFW.GLFW_MOUSE_BUTTON_LEFT
-			&& (hasShiftDown() || hoveringArrow)
-			|| button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE)
+		if(button == InputConstants.MOUSE_BUTTON_LEFT
+			&& (hasShiftDown || hoveringArrow)
+			|| button == InputConstants.MOUSE_BUTTON_MIDDLE)
 		{
 			expand(hoveredFeature);
 			return;
 		}
 		
 		// left click
-		if(button == GLFW.GLFW_MOUSE_BUTTON_LEFT)
+		if(button == InputConstants.MOUSE_BUTTON_LEFT)
 			leftClick(hoveredFeature);
 	}
 	
@@ -169,7 +177,7 @@ public final class NavigatorMainScreen extends NavigatorScreen
 	@Override
 	protected void onUpdate()
 	{
-		String newText = searchBar.getText();
+		String newText = searchBar.getValue();
 		if(clickTimer == -1 && !newText.equals(lastSearchText))
 		{
 			Navigator navigator = WurstClient.INSTANCE.getNavigator();
@@ -191,7 +199,7 @@ public final class NavigatorMainScreen extends NavigatorScreen
 			if(clickTimer < 4)
 				clickTimer++;
 			else
-				WurstClient.MC.setScreen(
+				WurstClient.MC.gui.setScreen(
 					new NavigatorFeatureScreen(expandingFeature, this));
 		else if(!expanding && clickTimer > -1)
 			clickTimer--;
@@ -206,8 +214,8 @@ public final class NavigatorMainScreen extends NavigatorScreen
 	}
 	
 	@Override
-	protected void onRender(DrawContext context, int mouseX, int mouseY,
-		float partialTicks)
+	protected void onRender(GuiGraphicsExtractor extractor, int mouseX,
+		int mouseY, float partialTicks)
 	{
 		ClickGui gui = WurstClient.INSTANCE.getGui();
 		int txtColor = gui.getTxtColor();
@@ -218,9 +226,9 @@ public final class NavigatorMainScreen extends NavigatorScreen
 		// search bar
 		if(!clickTimerRunning)
 		{
-			context.drawTextWithShadow(WurstClient.MC.textRenderer, "Search: ",
-				middleX - 150, 32, txtColor);
-			searchBar.render(context, mouseX, mouseY, partialTicks);
+			extractor.text(WurstClient.MC.font, "Search: ", middleX - 150, 32,
+				txtColor);
+			searchBar.extractRenderState(extractor);
 		}
 		
 		// feature list
@@ -228,7 +236,7 @@ public final class NavigatorMainScreen extends NavigatorScreen
 		if(!clickTimerRunning)
 			hoveredFeature = -1;
 		
-		context.enableScissor(0, 59, width, height - 42);
+		extractor.enableScissor(0, 59, width, height - 42);
 		
 		for(int i = Math.max(-scroll * 3 / 20 - 3, 0); i < navigatorDisplayList
 			.size(); i++)
@@ -241,30 +249,30 @@ public final class NavigatorMainScreen extends NavigatorScreen
 			if(featureY > height - 40)
 				break;
 			
-			renderFeature(context, mouseX, mouseY, partialTicks, i, featureX,
+			renderFeature(extractor, mouseX, mouseY, partialTicks, i, featureX,
 				featureY);
 		}
 		
-		context.disableScissor();
+		extractor.disableScissor();
 		
 		// tooltip
 		if(tooltip != null)
 		{
-			context.state.goUpLayer();
+			extractor.guiRenderState.up();
 			
 			String[] lines = tooltip.split("\n");
-			TextRenderer tr = client.textRenderer;
+			Font tr = minecraft.font;
 			
 			int tw = 0;
-			int th = lines.length * tr.fontHeight;
+			int th = lines.length * tr.lineHeight;
 			for(String line : lines)
 			{
-				int lw = tr.getWidth(line);
+				int lw = tr.width(line);
 				if(lw > tw)
 					tw = lw;
 			}
-			int sw = client.currentScreen.width;
-			int sh = client.currentScreen.height;
+			int sw = minecraft.gui.screen().width;
+			int sh = minecraft.gui.screen().height;
 			
 			int xt1 = mouseX + tw + 11 <= sw ? mouseX + 8 : mouseX - tw - 8;
 			int xt2 = xt1 + tw + 3;
@@ -274,25 +282,22 @@ public final class NavigatorMainScreen extends NavigatorScreen
 			// background
 			int bgColor = RenderUtils.toIntColor(gui.getBgColor(),
 				gui.getTooltipOpacity());
-			context.fill(xt1, yt1, xt2, yt2, bgColor);
+			extractor.fill(xt1, yt1, xt2, yt2, bgColor);
 			
 			// outline
 			int acColor = RenderUtils.toIntColor(gui.getAcColor(), 0.5F);
-			RenderUtils.drawBorder2D(context, xt1, yt1, xt2, yt2, acColor);
+			RenderUtils.drawBorder2D(extractor, xt1, yt1, xt2, yt2, acColor);
 			
 			// text
-			context.state.goUpLayer();
+			extractor.guiRenderState.up();
 			for(int i = 0; i < lines.length; i++)
-				context.drawText(tr, lines[i], xt1 + 2,
-					yt1 + 2 + i * tr.fontHeight, txtColor, false);
-			context.state.goDownLayer();
-			
-			context.state.goDownLayer();
+				extractor.text(tr, lines[i], xt1 + 2,
+					yt1 + 2 + i * tr.lineHeight, txtColor, false);
 		}
 	}
 	
-	private void renderFeature(DrawContext context, int mouseX, int mouseY,
-		float partialTicks, int i, int x, int y)
+	private void renderFeature(GuiGraphicsExtractor extractor, int mouseX,
+		int mouseY, float partialTicks, int i, int x, int y)
 	{
 		ClickGui gui = WurstClient.INSTANCE.getGui();
 		boolean clickTimerRunning = clickTimer != -1;
@@ -324,7 +329,7 @@ public final class NavigatorMainScreen extends NavigatorScreen
 			area.height =
 				(int)(area.height * antiFactor + (height - 103) * factor);
 			
-			drawBackgroundBox(context, area.x, area.y, area.x + area.width,
+			drawBackgroundBox(extractor, area.x, area.y, area.x + area.width,
 				area.y + area.height);
 			return;
 		}
@@ -351,7 +356,7 @@ public final class NavigatorMainScreen extends NavigatorScreen
 		int featColor = RenderUtils.toIntColor(
 			feature.isEnabled() ? new float[]{0, 1, 0} : gui.getBgColor(),
 			gui.getOpacity() * (renderAsHovered ? 1.5F : 1));
-		drawBox(context, area.x, area.y, area.x + area.width,
+		drawBox(extractor, area.x, area.y, area.x + area.width,
 			area.y + area.height, featColor);
 		
 		// separator
@@ -359,30 +364,28 @@ public final class NavigatorMainScreen extends NavigatorScreen
 		int by1 = area.y + 2;
 		int by2 = by1 + area.height - 4;
 		int sepColor = RenderUtils.toIntColor(gui.getAcColor(), 0.5F);
-		RenderUtils.drawLine2D(context, bx1, by1, bx1, by2, sepColor);
+		RenderUtils.drawLine2D(extractor, bx1, by1, bx1, by2, sepColor);
 		
 		// hovering
 		if(hovering)
 			hoveringArrow = mouseX >= bx1;
 		
-		context.state.goUpLayer();
+		extractor.guiRenderState.up();
 		
 		// arrow
-		ClickGuiIcons.drawMinimizeArrow(context, bx1 + 2, area.y + 2.5F,
+		ClickGuiIcons.drawMinimizeArrow(extractor, bx1 + 2, area.y + 2.5F,
 			area.x + area.width - 2, area.y + area.height - 3, hovering, true);
 		
 		// text
 		if(!clickTimerRunning)
 		{
-			TextRenderer tr = client.textRenderer;
+			Font tr = minecraft.font;
 			String buttonText = feature.getName();
 			int bx = area.x + 4;
 			int by = area.y + 4;
 			int txtColor = gui.getTxtColor();
-			context.drawText(tr, buttonText, bx, by, txtColor, false);
+			extractor.text(tr, buttonText, bx, by, txtColor, false);
 		}
-		
-		context.state.goDownLayer();
 	}
 	
 	public void setExpanding(boolean expanding)

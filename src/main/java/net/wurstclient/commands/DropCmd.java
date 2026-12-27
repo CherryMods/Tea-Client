@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -48,7 +48,7 @@ public final class DropCmd extends Command implements UpdateListener
 	private void dropAllItems()
 	{
 		for(int i = 9; i < 45; i++)
-			IMC.getInteractionManager().windowClick_THROW(i);
+			IMC.getGameMode().windowClick_THROW(i);
 	}
 	
 	@Override
@@ -59,7 +59,7 @@ public final class DropCmd extends Command implements UpdateListener
 			return;
 		
 		skipEmptySlots();
-		IMC.getInteractionManager().windowClick_THROW(slowModeSlotCounter);
+		IMC.getGameMode().windowClick_THROW(slowModeSlotCounter);
 		
 		slowModeSlotCounter++;
 		slowModeTimer = 5;
@@ -76,7 +76,7 @@ public final class DropCmd extends Command implements UpdateListener
 			if(adjustedSlot >= 36)
 				adjustedSlot -= 36;
 			
-			if(!MC.player.getInventory().getStack(adjustedSlot).isEmpty())
+			if(!MC.player.getInventory().getItem(adjustedSlot).isEmpty())
 				break;
 			
 			slowModeSlotCounter++;

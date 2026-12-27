@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,10 +7,11 @@
  */
 package net.wurstclient.clickgui.components;
 
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.wurstclient.clickgui.ClickGui;
 import net.wurstclient.clickgui.Component;
 import net.wurstclient.clickgui.screens.SelectFileScreen;
@@ -20,7 +21,7 @@ import net.wurstclient.util.RenderUtils;
 public final class FileComponent extends Component
 {
 	private static final ClickGui GUI = WURST.getGui();
-	private static final TextRenderer TR = MC.textRenderer;
+	private static final Font TR = MC.font;
 	
 	private final FileSetting setting;
 	
@@ -32,19 +33,20 @@ public final class FileComponent extends Component
 	}
 	
 	@Override
-	public void handleMouseClick(double mouseX, double mouseY, int mouseButton)
+	public void handleMouseClick(double mouseX, double mouseY, int mouseButton,
+		MouseButtonEvent context)
 	{
-		if(mouseButton != GLFW.GLFW_MOUSE_BUTTON_LEFT)
+		if(mouseButton != InputConstants.MOUSE_BUTTON_LEFT)
 			return;
 		
 		if(mouseX < getX() + getWidth() - getButtonWidth() - 4)
 			return;
 		
-		MC.setScreen(new SelectFileScreen(MC.currentScreen, setting));
+		MC.gui.setScreen(new SelectFileScreen(MC.gui.screen(), setting));
 	}
 	
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY,
+	public void render(GuiGraphicsExtractor extractor, int mouseX, int mouseY,
 		float partialTicks)
 	{
 		int x1 = getX();
@@ -64,21 +66,20 @@ public final class FileComponent extends Component
 			GUI.setTooltip("\u00a7e[left-click]\u00a7r to select file");
 		
 		// background
-		context.fill(x1, y1, x3, y2, getFillColor(false));
+		extractor.fill(x1, y1, x3, y2, getFillColor(false));
 		
 		// button
-		context.fill(x3, y1, x2, y2, getFillColor(hBox));
+		extractor.fill(x3, y1, x2, y2, getFillColor(hBox));
 		int outlineColor = RenderUtils.toIntColor(GUI.getAcColor(), 0.5F);
-		RenderUtils.drawBorder2D(context, x3, y1, x2, y2, outlineColor);
+		RenderUtils.drawBorder2D(extractor, x3, y1, x2, y2, outlineColor);
 		
 		// text
 		int txtColor = GUI.getTxtColor();
 		String labelText = setting.getName() + ":";
 		String buttonText = setting.getSelectedFileName();
-		context.state.goUpLayer();
-		context.drawText(TR, labelText, x1, y1 + 2, txtColor, false);
-		context.drawText(TR, buttonText, x3 + 2, y1 + 2, txtColor, false);
-		context.state.goDownLayer();
+		extractor.guiRenderState.up();
+		extractor.text(TR, labelText, x1, y1 + 2, txtColor, false);
+		extractor.text(TR, buttonText, x3 + 2, y1 + 2, txtColor, false);
 	}
 	
 	private int getFillColor(boolean hovering)
@@ -89,14 +90,14 @@ public final class FileComponent extends Component
 	
 	private int getButtonWidth()
 	{
-		return TR.getWidth(setting.getSelectedFileName());
+		return TR.width(setting.getSelectedFileName());
 	}
 	
 	@Override
 	public int getDefaultWidth()
 	{
 		String text = setting.getName() + ":";
-		return TR.getWidth(text) + getButtonWidth() + 6;
+		return TR.width(text) + getButtonWidth() + 6;
 	}
 	
 	@Override

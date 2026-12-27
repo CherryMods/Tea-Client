@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,42 +7,44 @@
  */
 package net.wurstclient.settings.filters;
 
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.mob.Monster;
-import net.minecraft.entity.passive.PassiveEntity;
-import net.minecraft.entity.passive.TadpoleEntity;
+import java.util.Locale;
+
+import net.minecraft.world.entity.AgeableMob;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.animal.frog.Tadpole;
+import net.wurstclient.hack.Hack;
+import net.wurstclient.util.text.WText;
 
 public final class FilterBabiesSetting extends EntityFilterCheckbox
 {
-	private static final String EXCEPTIONS_TEXT = "\n\nThis filter does not"
-		+ " affect baby zombies and other hostile baby mobs.";
-	
-	public FilterBabiesSetting(String description, boolean checked)
+	public FilterBabiesSetting(WText description, boolean checked)
 	{
-		super("Filter babies", description + EXCEPTIONS_TEXT, checked);
+		super("Filter babies", description, checked);
+	}
+	
+	public FilterBabiesSetting(Hack hack, boolean checked)
+	{
+		this(
+			WText.translated("description.wurst.setting."
+				+ hack.getName().toLowerCase(Locale.ROOT) + ".filter_babies"),
+			checked);
 	}
 	
 	@Override
-	public boolean test(Entity e)
+	protected boolean filtersOut(Entity e)
 	{
-		// never filter out hostile mobs (including hoglins)
-		if(e instanceof Monster)
+		if(e instanceof Tadpole)
 			return true;
 		
-		// filter out passive entity babies
-		if(e instanceof PassiveEntity pe && pe.isBaby())
-			return false;
-		
-		// filter out tadpoles
-		if(e instanceof TadpoleEntity)
-			return false;
-		
-		return true;
+		return e instanceof AgeableMob mob && mob.isBaby()
+			&& (mob.canAgeUp() || mob.isAgeLocked());
 	}
 	
 	public static FilterBabiesSetting genericCombat(boolean checked)
 	{
 		return new FilterBabiesSetting(
-			"Won't attack baby pigs, baby villagers, etc.", checked);
+			WText.translated(
+				"description.wurst.setting.generic.filter_babies_combat"),
+			checked);
 	}
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -9,49 +9,74 @@ package net.wurstclient.util;
 
 import org.joml.Quaternionf;
 
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 import net.wurstclient.WurstClient;
 
 public record Rotation(float yaw, float pitch)
 {
-	private static final MinecraftClient MC = WurstClient.MC;
+	private static final Minecraft MC = WurstClient.MC;
 	
 	public void applyToClientPlayer()
 	{
 		float adjustedYaw =
-			RotationUtils.limitAngleChange(MC.player.getYaw(), yaw);
-		MC.player.setYaw(adjustedYaw);
-		MC.player.setPitch(pitch);
+			RotationUtils.limitAngleChange(MC.player.getYRot(), yaw);
+		MC.player.setYRot(adjustedYaw);
+		MC.player.setXRot(pitch);
 	}
 	
 	public void sendPlayerLookPacket()
 	{
-		sendPlayerLookPacket(MC.player.isOnGround(),
+		sendPlayerLookPacket(MC.player.onGround(),
 			MC.player.horizontalCollision);
 	}
 	
 	public void sendPlayerLookPacket(boolean onGround,
 		boolean horizontalCollision)
 	{
-		MC.player.networkHandler
-			.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(yaw, pitch,
-				onGround, horizontalCollision));
+		MC.player.connection.send(new ServerboundMovePlayerPacket.Rot(yaw,
+			pitch, onGround, horizontalCollision));
 	}
 	
 	public double getAngleTo(Rotation other)
 	{
-		float yaw1 = MathHelper.wrapDegrees(yaw);
-		float yaw2 = MathHelper.wrapDegrees(other.yaw);
-		float diffYaw = MathHelper.wrapDegrees(yaw1 - yaw2);
+		Vec3 lookVec = toLookVec();
+		Vec3 otherLookVec = other.toLookVec();
+		return Math.toDegrees(Math.atan2(lookVec.cross(otherLookVec).length(),
+			lookVec.dot(otherLookVec)));
+	}
+	
+	public double getYawPitchDistanceTo(Rotation other)
+	{
+		float yaw1 = Mth.wrapDegrees(yaw);
+		float yaw2 = Mth.wrapDegrees(other.yaw);
+		float diffYaw = Mth.wrapDegrees(yaw1 - yaw2);
 		
-		float pitch1 = MathHelper.wrapDegrees(pitch);
-		float pitch2 = MathHelper.wrapDegrees(other.pitch);
-		float diffPitch = MathHelper.wrapDegrees(pitch1 - pitch2);
+		float pitch1 = Mth.wrapDegrees(pitch);
+		float pitch2 = Mth.wrapDegrees(other.pitch);
+		float diffPitch = Mth.wrapDegrees(pitch1 - pitch2);
 		
 		return Math.sqrt(diffYaw * diffYaw + diffPitch * diffPitch);
+	}
+	
+	public Rotation slowlyTurnTowards(Rotation end, float maxChange)
+	{
+		float yawChange = Math.abs(Mth.wrapDegrees(end.yaw - yaw));
+		float pitchChange = Math.abs(Mth.wrapDegrees(end.pitch - pitch));
+		
+		float maxChangeYaw = pitchChange == 0 ? maxChange
+			: Math.min(maxChange, maxChange * yawChange / pitchChange);
+		float maxChangePitch = yawChange == 0 ? maxChange
+			: Math.min(maxChange, maxChange * pitchChange / yawChange);
+		
+		float nextYaw =
+			RotationUtils.limitAngleChange(yaw, end.yaw, maxChangeYaw);
+		float nextPitch =
+			RotationUtils.limitAngleChange(pitch, end.pitch, maxChangePitch);
+		
+		return new Rotation(nextYaw, nextPitch);
 	}
 	
 	public Rotation withYaw(float yaw)
@@ -64,44 +89,57 @@ public record Rotation(float yaw, float pitch)
 		return new Rotation(yaw, pitch);
 	}
 	
-	public Vec3d toLookVec()
+	public Rotation add(float yawOffset, float pitchOffset)
 	{
-		float radPerDeg = MathHelper.RADIANS_PER_DEGREE;
-		float pi = MathHelper.PI;
+		return new Rotation(yaw + yawOffset, pitch + pitchOffset);
+	}
+	
+	public Rotation clampPitch()
+	{
+		return withPitch(Math.clamp(pitch, -90F, 90F));
+	}
+	
+	public Vec3 toLookVec()
+	{
+		double yawRad = Math.toRadians(Mth.wrapDegrees(yaw));
+		double cosYaw = Math.cos(yawRad);
+		double sinYaw = Math.sin(yawRad);
 		
-		float adjustedYaw = -MathHelper.wrapDegrees(yaw) * radPerDeg - pi;
-		float cosYaw = MathHelper.cos(adjustedYaw);
-		float sinYaw = MathHelper.sin(adjustedYaw);
+		double pitchRad = Math.toRadians(Mth.wrapDegrees(pitch));
+		double cosPitch = Math.cos(pitchRad);
+		double sinPitch = Math.sin(pitchRad);
 		
-		float adjustedPitch = -MathHelper.wrapDegrees(pitch) * radPerDeg;
-		float nCosPitch = -MathHelper.cos(adjustedPitch);
-		float sinPitch = MathHelper.sin(adjustedPitch);
-		
-		return new Vec3d(sinYaw * nCosPitch, sinPitch, cosYaw * nCosPitch);
+		return new Vec3(-sinYaw * cosPitch, -sinPitch, cosYaw * cosPitch);
 	}
 	
 	public Quaternionf toQuaternion()
 	{
-		float radPerDeg = MathHelper.RADIANS_PER_DEGREE;
-		float yawRad = -MathHelper.wrapDegrees(yaw) * radPerDeg;
-		float pitchRad = MathHelper.wrapDegrees(pitch) * radPerDeg;
+		double yawRad = -Math.toRadians(Mth.wrapDegrees(yaw));
+		double pitchRad = Math.toRadians(Mth.wrapDegrees(pitch));
 		
-		float sinYaw = MathHelper.sin(yawRad / 2);
-		float cosYaw = MathHelper.cos(yawRad / 2);
-		float sinPitch = MathHelper.sin(pitchRad / 2);
-		float cosPitch = MathHelper.cos(pitchRad / 2);
+		double sinYaw = Math.sin(yawRad / 2);
+		double cosYaw = Math.cos(yawRad / 2);
+		double sinPitch = Math.sin(pitchRad / 2);
+		double cosPitch = Math.cos(pitchRad / 2);
 		
-		float x = sinPitch * cosYaw;
-		float y = cosPitch * sinYaw;
-		float z = -sinPitch * sinYaw;
-		float w = cosPitch * cosYaw;
+		double x = sinPitch * cosYaw;
+		double y = cosPitch * sinYaw;
+		double z = -sinPitch * sinYaw;
+		double w = cosPitch * cosYaw;
 		
-		return new Quaternionf(x, y, z, w);
+		return new Quaternionf((float)x, (float)y, (float)z, (float)w);
 	}
 	
 	public static Rotation wrapped(float yaw, float pitch)
 	{
-		return new Rotation(MathHelper.wrapDegrees(yaw),
-			MathHelper.wrapDegrees(pitch));
+		return new Rotation(Mth.wrapDegrees(yaw), Mth.wrapDegrees(pitch));
+	}
+	
+	public static Rotation lerp(float partialTicks, Rotation start,
+		Rotation end)
+	{
+		float yaw = Mth.lerp(partialTicks, start.yaw, end.yaw);
+		float pitch = Mth.lerp(partialTicks, start.pitch, end.pitch);
+		return new Rotation(yaw, pitch);
 	}
 }

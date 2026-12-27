@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,12 +7,13 @@
  */
 package net.wurstclient.clickgui.components;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import java.util.Arrays;
 
-import org.lwjgl.glfw.GLFW;
-
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.wurstclient.clickgui.ClickGui;
 import net.wurstclient.clickgui.ClickGuiIcons;
 import net.wurstclient.clickgui.ComboBoxPopup;
@@ -23,7 +24,7 @@ import net.wurstclient.util.RenderUtils;
 public final class ComboBoxComponent<T extends Enum<T>> extends Component
 {
 	private static final ClickGui GUI = WURST.getGui();
-	private static final TextRenderer TR = MC.textRenderer;
+	private static final Font TR = MC.font;
 	private static final int ARROW_SIZE = 11;
 	
 	private final EnumSetting<T> setting;
@@ -35,25 +36,26 @@ public final class ComboBoxComponent<T extends Enum<T>> extends Component
 	{
 		this.setting = setting;
 		popupWidth = Arrays.stream(setting.getValues()).map(T::toString)
-			.mapToInt(s -> TR.getWidth(s)).max().getAsInt();
+			.mapToInt(s -> TR.width(s)).max().getAsInt();
 		
 		setWidth(getDefaultWidth());
 		setHeight(getDefaultHeight());
 	}
 	
 	@Override
-	public void handleMouseClick(double mouseX, double mouseY, int mouseButton)
+	public void handleMouseClick(double mouseX, double mouseY, int mouseButton,
+		MouseButtonEvent context)
 	{
 		if(mouseX < getX() + getWidth() - popupWidth - ARROW_SIZE - 4)
 			return;
 		
 		switch(mouseButton)
 		{
-			case GLFW.GLFW_MOUSE_BUTTON_LEFT:
+			case InputConstants.MOUSE_BUTTON_LEFT:
 			handleLeftClick();
 			break;
 			
-			case GLFW.GLFW_MOUSE_BUTTON_RIGHT:
+			case InputConstants.MOUSE_BUTTON_RIGHT:
 			handleRightClick();
 			break;
 		}
@@ -77,7 +79,7 @@ public final class ComboBoxComponent<T extends Enum<T>> extends Component
 		if(isPopupOpen())
 			return;
 		
-		setting.setSelected(setting.getDefaultSelected());
+		setting.resetToDefault();
 	}
 	
 	private boolean isPopupOpen()
@@ -86,7 +88,7 @@ public final class ComboBoxComponent<T extends Enum<T>> extends Component
 	}
 	
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY,
+	public void render(GuiGraphicsExtractor extractor, int mouseX, int mouseY,
 		float partialTicks)
 	{
 		int x1 = getX();
@@ -105,30 +107,28 @@ public final class ComboBoxComponent<T extends Enum<T>> extends Component
 			GUI.setTooltip(setting.getWrappedDescription(200));
 		
 		// background
-		context.fill(x1, y1, x4, y2, getFillColor(false));
+		extractor.fill(x1, y1, x4, y2, getFillColor(false));
 		
 		// box
-		context.fill(x4, y1, x2, y2, getFillColor(hBox));
+		extractor.fill(x4, y1, x2, y2, getFillColor(hBox));
 		
-		context.state.goUpLayer();
+		extractor.guiRenderState.up();
 		
 		// outlines
 		int outlineColor = RenderUtils.toIntColor(GUI.getAcColor(), 0.5F);
-		RenderUtils.drawBorder2D(context, x4, y1, x2, y2, outlineColor);
-		RenderUtils.drawLine2D(context, x3, y1, x3, y2, outlineColor);
+		RenderUtils.drawBorder2D(extractor, x4, y1, x2, y2, outlineColor);
+		RenderUtils.drawLine2D(extractor, x3, y1, x3, y2, outlineColor);
 		
 		// arrow
-		ClickGuiIcons.drawMinimizeArrow(context, x3, y1 + 0.5F, x2, y2 - 0.5F,
+		ClickGuiIcons.drawMinimizeArrow(extractor, x3, y1 + 0.5F, x2, y2 - 0.5F,
 			hBox, !isPopupOpen());
 		
 		// text
 		String name = setting.getName();
 		String value = "" + setting.getSelected();
 		int txtColor = GUI.getTxtColor();
-		context.drawText(TR, name, x1, y1 + 2, txtColor, false);
-		context.drawText(TR, value, x4 + 2, y1 + 2, txtColor, false);
-		
-		context.state.goDownLayer();
+		extractor.text(TR, name, x1, y1 + 2, txtColor, false);
+		extractor.text(TR, value, x4 + 2, y1 + 2, txtColor, false);
 	}
 	
 	private int getFillColor(boolean hovering)
@@ -140,7 +140,7 @@ public final class ComboBoxComponent<T extends Enum<T>> extends Component
 	@Override
 	public int getDefaultWidth()
 	{
-		return TR.getWidth(setting.getName()) + popupWidth + ARROW_SIZE + 6;
+		return TR.width(setting.getName()) + popupWidth + ARROW_SIZE + 6;
 	}
 	
 	@Override

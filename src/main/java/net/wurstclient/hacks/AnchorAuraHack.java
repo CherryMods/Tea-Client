@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -12,38 +12,39 @@ import java.util.Comparator;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
-import net.minecraft.block.Blocks;
-import net.minecraft.block.RespawnAnchorBlock;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.Items;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.attribute.EnvironmentAttributes;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.SwingAnimation;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.RespawnAnchorBlock;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.Hack;
 import net.wurstclient.settings.CheckboxSetting;
-import net.wurstclient.settings.EnumSetting;
-import net.wurstclient.settings.FacingSetting;
-import net.wurstclient.settings.FacingSetting.Facing;
+import net.wurstclient.settings.FaceTargetSetting;
+import net.wurstclient.settings.FaceTargetSetting.FaceTarget;
+import net.wurstclient.settings.InteractSwingSetting;
+import net.wurstclient.settings.InteractSwingSetting.InteractSwing;
 import net.wurstclient.settings.SliderSetting;
 import net.wurstclient.settings.SliderSetting.ValueDisplay;
-import net.wurstclient.settings.SwingHandSetting;
-import net.wurstclient.settings.SwingHandSetting.SwingHand;
+import net.wurstclient.settings.TakeItemsFromSetting;
+import net.wurstclient.settings.TakeItemsFromSetting.TakeItemsFrom;
 import net.wurstclient.settings.filterlists.AnchorAuraFilterList;
 import net.wurstclient.settings.filterlists.EntityFilterList;
 import net.wurstclient.util.BlockUtils;
 import net.wurstclient.util.ChatUtils;
-import net.wurstclient.util.FakePlayerEntity;
+import net.wurstclient.util.EntityUtils;
 import net.wurstclient.util.InventoryUtils;
-import net.wurstclient.util.RotationUtils;
 
 @SearchTags({"anchor aura", "CrystalAura", "crystal aura"})
 public final class AnchorAuraHack extends Hack implements UpdateListener
@@ -56,21 +57,18 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 		new CheckboxSetting("Auto-place anchors",
 			"description.wurst.setting.anchoraura.auto-place_anchors", true);
 	
-	private final FacingSetting faceBlocks =
-		FacingSetting.withPacketSpam("Face anchors",
-			"description.wurst.setting.anchoraura.face_anchors", Facing.OFF);
-	
 	private final CheckboxSetting checkLOS =
 		new CheckboxSetting("Check line of sight",
 			"description.wurst.setting.anchoraura.check_line_of_sight", false);
 	
-	private final SwingHandSetting swingHand =
-		new SwingHandSetting(this, SwingHand.CLIENT);
+	private final FaceTargetSetting faceTarget =
+		FaceTargetSetting.withPacketSpam(this, FaceTarget.OFF);
 	
-	private final EnumSetting<TakeItemsFrom> takeItemsFrom =
-		new EnumSetting<>("Take items from",
-			"description.wurst.setting.anchoraura.take_items_from",
-			TakeItemsFrom.values(), TakeItemsFrom.INVENTORY);
+	private final InteractSwingSetting interactSwing =
+		new InteractSwingSetting(this, InteractSwing.CLIENT);
+	
+	private final TakeItemsFromSetting takeItemsFrom =
+		TakeItemsFromSetting.withoutHands(this, TakeItemsFrom.INVENTORY);
 	
 	private final EntityFilterList entityFilters =
 		AnchorAuraFilterList.create();
@@ -82,9 +80,9 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 		setCategory(Category.COMBAT);
 		addSetting(range);
 		addSetting(autoPlace);
-		addSetting(faceBlocks);
 		addSetting(checkLOS);
-		addSetting(swingHand);
+		addSetting(faceTarget);
+		addSetting(interactSwing);
 		addSetting(takeItemsFrom);
 		
 		entityFilters.forEach(this::addSetting);
@@ -105,7 +103,8 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 	@Override
 	public void onUpdate()
 	{
-		if(MC.world.getDimension().respawnAnchorWorks())
+		if(MC.level.dimensionType().attributes()
+			.applyModifier(EnvironmentAttributes.RESPAWN_ANCHOR_WORKS, false))
 		{
 			ChatUtils.error("Respawn anchors don't explode in this dimension.");
 			setEnabled(false);
@@ -126,7 +125,7 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 			return;
 		}
 		
-		int maxInvSlot = takeItemsFrom.getSelected().maxInvSlot;
+		int maxInvSlot = takeItemsFrom.getMaxInvSlot();
 		
 		if(!unchargedAnchors.isEmpty()
 			&& InventoryUtils.indexOf(Items.GLOWSTONE, maxInvSlot) >= 0)
@@ -137,15 +136,15 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 			return;
 		}
 		
-		if(!autoPlace.isChecked()
-			|| InventoryUtils.indexOf(Items.RESPAWN_ANCHOR, maxInvSlot) == -1)
+		if(!autoPlace.isChecked() || InventoryUtils
+			.indexOf(Items.RESPAWN_ANCHOR, takeItemsFrom.getMaxInvSlot()) == -1)
 			return;
 		
 		ArrayList<Entity> targets = getNearbyTargets();
 		ArrayList<BlockPos> newAnchors = placeAnchorsNear(targets);
 		
-		if(!newAnchors.isEmpty()
-			&& InventoryUtils.indexOf(Items.GLOWSTONE, maxInvSlot) >= 0)
+		if(!newAnchors.isEmpty() && InventoryUtils.indexOf(Items.GLOWSTONE,
+			takeItemsFrom.getMaxInvSlot()) >= 0)
 		{
 			// TODO: option to wait until next tick?
 			charge(newAnchors);
@@ -157,7 +156,6 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 	{
 		ArrayList<BlockPos> newAnchors = new ArrayList<>();
 		
-		boolean shouldSwing = false;
 		for(Entity target : targets)
 		{
 			ArrayList<BlockPos> freeBlocks = getFreeBlocksNear(target);
@@ -165,16 +163,12 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 			for(BlockPos pos : freeBlocks)
 				if(placeAnchor(pos))
 				{
-					shouldSwing = true;
 					newAnchors.add(pos);
 					
 					// TODO optional speed limit(?)
 					break;
 				}
 		}
-		
-		if(shouldSwing)
-			swingHand.swing(Hand.MAIN_HAND);
 		
 		return newAnchors;
 	}
@@ -184,19 +178,13 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 		if(isSneaking())
 			return;
 		
-		InventoryUtils.selectItem(stack -> !stack.isOf(Items.GLOWSTONE),
-			takeItemsFrom.getSelected().maxInvSlot);
+		InventoryUtils.selectItem(stack -> !stack.is(Items.GLOWSTONE),
+			takeItemsFrom.getMaxInvSlot());
 		if(MC.player.isHolding(Items.GLOWSTONE))
 			return;
 		
-		boolean shouldSwing = false;
-		
 		for(BlockPos pos : chargedAnchors)
-			if(rightClickBlock(pos))
-				shouldSwing = true;
-			
-		if(shouldSwing)
-			swingHand.swing(Hand.MAIN_HAND);
+			rightClickBlock(pos);
 	}
 	
 	private void charge(ArrayList<BlockPos> unchargedAnchors)
@@ -205,30 +193,25 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 			return;
 		
 		InventoryUtils.selectItem(Items.GLOWSTONE,
-			takeItemsFrom.getSelected().maxInvSlot);
+			takeItemsFrom.getMaxInvSlot());
 		if(!MC.player.isHolding(Items.GLOWSTONE))
 			return;
 		
-		boolean shouldSwing = false;
-		
 		for(BlockPos pos : unchargedAnchors)
-			if(rightClickBlock(pos))
-				shouldSwing = true;
-			
-		if(shouldSwing)
-			swingHand.swing(Hand.MAIN_HAND);
+			rightClickBlock(pos);
 	}
 	
 	private boolean rightClickBlock(BlockPos pos)
 	{
-		Vec3d eyesPos = RotationUtils.getEyesPos();
-		Vec3d posVec = Vec3d.ofCenter(pos);
-		double distanceSqPosVec = eyesPos.squaredDistanceTo(posVec);
+		Vec3 eyesPos = MC.player.getEyePosition();
+		Vec3 posVec = Vec3.atCenterOf(pos);
+		double distanceSqPosVec = eyesPos.distanceToSqr(posVec);
 		
 		for(Direction side : Direction.values())
 		{
-			Vec3d hitVec = posVec.add(Vec3d.of(side.getVector()).multiply(0.5));
-			double distanceSqHitVec = eyesPos.squaredDistanceTo(hitVec);
+			Vec3 hitVec = posVec
+				.add(Vec3.atLowerCornerOf(side.getUnitVec3i()).scale(0.5));
+			double distanceSqHitVec = eyesPos.distanceToSqr(hitVec);
 			
 			// check if hitVec is within range (6 blocks)
 			if(distanceSqHitVec > 36)
@@ -242,10 +225,13 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 				&& !BlockUtils.hasLineOfSight(eyesPos, hitVec))
 				continue;
 			
-			faceBlocks.getSelected().face(hitVec);
+			faceTarget.face(hitVec);
 			
 			// place block
-			IMC.getInteractionManager().rightClickBlock(pos, side, hitVec);
+			SwingAnimation swingAnimation =
+				MC.player.getMainHandItem().getInteractAnimation();
+			IMC.getGameMode().rightClickBlock(pos, side, hitVec);
+			interactSwing.swing(InteractionHand.MAIN_HAND, swingAnimation);
 			
 			return true;
 		}
@@ -255,28 +241,28 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 	
 	private boolean placeAnchor(BlockPos pos)
 	{
-		Vec3d eyesPos = RotationUtils.getEyesPos();
+		Vec3 eyesPos = MC.player.getEyePosition();
 		double rangeSq = range.getValueSq();
-		Vec3d posVec = Vec3d.ofCenter(pos);
-		double distanceSqPosVec = eyesPos.squaredDistanceTo(posVec);
+		Vec3 posVec = Vec3.atCenterOf(pos);
+		double distanceSqPosVec = eyesPos.distanceToSqr(posVec);
 		
 		for(Direction side : Direction.values())
 		{
-			BlockPos neighbor = pos.offset(side);
+			BlockPos neighbor = pos.relative(side);
 			
 			// check if neighbor can be right clicked
 			if(!isClickableNeighbor(neighbor))
 				continue;
 			
-			Vec3d dirVec = Vec3d.of(side.getVector());
-			Vec3d hitVec = posVec.add(dirVec.multiply(0.5));
+			Vec3 dirVec = Vec3.atLowerCornerOf(side.getUnitVec3i());
+			Vec3 hitVec = posVec.add(dirVec.scale(0.5));
 			
 			// check if hitVec is within range
-			if(eyesPos.squaredDistanceTo(hitVec) > rangeSq)
+			if(eyesPos.distanceToSqr(hitVec) > rangeSq)
 				continue;
 			
 			// check if side is visible (facing away from player)
-			if(distanceSqPosVec > eyesPos.squaredDistanceTo(posVec.add(dirVec)))
+			if(distanceSqPosVec > eyesPos.distanceToSqr(posVec.add(dirVec)))
 				continue;
 			
 			if(checkLOS.isChecked()
@@ -284,15 +270,18 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 				continue;
 			
 			InventoryUtils.selectItem(Items.RESPAWN_ANCHOR,
-				takeItemsFrom.getSelected().maxInvSlot);
+				takeItemsFrom.getMaxInvSlot());
 			if(!MC.player.isHolding(Items.RESPAWN_ANCHOR))
 				return false;
 			
-			faceBlocks.getSelected().face(hitVec);
+			faceTarget.face(hitVec);
 			
 			// place block
-			IMC.getInteractionManager().rightClickBlock(neighbor,
-				side.getOpposite(), hitVec);
+			SwingAnimation swingAnimation =
+				MC.player.getMainHandItem().getInteractAnimation();
+			IMC.getGameMode().rightClickBlock(neighbor, side.getOpposite(),
+				hitVec);
+			interactSwing.swing(InteractionHand.MAIN_HAND, swingAnimation);
 			
 			return true;
 		}
@@ -302,17 +291,18 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 	
 	private ArrayList<BlockPos> getNearbyAnchors()
 	{
-		Vec3d eyesVec = RotationUtils.getEyesPos().subtract(0.5, 0.5, 0.5);
-		BlockPos center = BlockPos.ofFloored(RotationUtils.getEyesPos());
+		Vec3 eyesVec = MC.player.getEyePosition().subtract(0.5, 0.5, 0.5);
+		BlockPos center = BlockPos.containing(MC.player.getEyePosition());
 		int rangeI = range.getValueCeil();
-		double rangeSq = MathHelper.square(range.getValue() + 0.5);
+		double rangeSq = Mth.square(range.getValue() + 0.5);
 		
-		Comparator<BlockPos> furthestFromPlayer =
-			Comparator.<BlockPos> comparingDouble(
-				pos -> eyesVec.squaredDistanceTo(Vec3d.of(pos))).reversed();
+		Comparator<BlockPos> furthestFromPlayer = Comparator
+			.<BlockPos> comparingDouble(
+				pos -> eyesVec.distanceToSqr(Vec3.atLowerCornerOf(pos)))
+			.reversed();
 		
-		return BlockUtils.getAllInBoxStream(center, rangeI)
-			.filter(pos -> eyesVec.squaredDistanceTo(Vec3d.of(pos)) <= rangeSq)
+		return BlockUtils.getAllInBoxStream(center, rangeI).filter(
+			pos -> eyesVec.distanceToSqr(Vec3.atLowerCornerOf(pos)) <= rangeSq)
 			.filter(pos -> BlockUtils.getBlock(pos) == Blocks.RESPAWN_ANCHOR)
 			.sorted(furthestFromPlayer)
 			.collect(Collectors.toCollection(ArrayList::new));
@@ -322,20 +312,13 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 	{
 		double rangeSq = range.getValueSq();
 		
-		Comparator<Entity> furthestFromPlayer = Comparator
-			.<Entity> comparingDouble(e -> MC.player.squaredDistanceTo(e))
-			.reversed();
+		Comparator<Entity> furthestFromPlayer =
+			Comparator.<Entity> comparingDouble(EntityUtils::distanceToHitboxSq)
+				.reversed();
 		
-		Stream<Entity> stream =
-			StreamSupport.stream(MC.world.getEntities().spliterator(), false)
-				.filter(e -> !e.isRemoved())
-				.filter(e -> e instanceof LivingEntity
-					&& ((LivingEntity)e).getHealth() > 0)
-				.filter(e -> e != MC.player)
-				.filter(e -> !(e instanceof FakePlayerEntity))
-				.filter(
-					e -> !WURST.getFriends().contains(e.getName().getString()))
-				.filter(e -> MC.player.squaredDistanceTo(e) <= rangeSq);
+		Stream<LivingEntity> stream =
+			EntityUtils.getExplosionWorthyAttackableEntities()
+				.filter(e -> EntityUtils.distanceToHitboxSq(e) <= rangeSq);
 		
 		stream = entityFilters.applyTo(stream);
 		
@@ -345,36 +328,37 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 	
 	private ArrayList<BlockPos> getFreeBlocksNear(Entity target)
 	{
-		Vec3d eyesVec = RotationUtils.getEyesPos().subtract(0.5, 0.5, 0.5);
-		double rangeSq = MathHelper.square(range.getValue() + 0.5);
+		Vec3 eyesVec = MC.player.getEyePosition().subtract(0.5, 0.5, 0.5);
+		double rangeSq = Mth.square(range.getValue() + 0.5);
 		
-		BlockPos center = target.getBlockPos();
+		BlockPos center = target.blockPosition();
 		int rangeI = 2;
 		
-		Box targetBB = target.getBoundingBox();
-		Vec3d targetEyesVec =
-			target.getPos().add(0, target.getEyeHeight(target.getPose()), 0);
+		AABB targetBB = target.getBoundingBox();
+		Vec3 targetEyesVec =
+			target.position().add(0, target.getEyeHeight(target.getPose()), 0);
 		
 		Comparator<BlockPos> closestToTarget =
 			Comparator.<BlockPos> comparingDouble(
-				pos -> targetEyesVec.squaredDistanceTo(Vec3d.ofCenter(pos)));
+				pos -> targetEyesVec.distanceToSqr(Vec3.atCenterOf(pos)));
 		
-		return BlockUtils.getAllInBoxStream(center, rangeI)
-			.filter(pos -> eyesVec.squaredDistanceTo(Vec3d.of(pos)) <= rangeSq)
+		return BlockUtils.getAllInBoxStream(center, rangeI).filter(
+			pos -> eyesVec.distanceToSqr(Vec3.atLowerCornerOf(pos)) <= rangeSq)
 			.filter(this::isReplaceable).filter(this::hasClickableNeighbor)
-			.filter(pos -> !targetBB.intersects(new Box(pos)))
+			.filter(pos -> !targetBB.intersects(new AABB(pos)))
 			.sorted(closestToTarget)
 			.collect(Collectors.toCollection(ArrayList::new));
 	}
 	
 	private boolean isReplaceable(BlockPos pos)
 	{
-		return BlockUtils.getState(pos).isReplaceable();
+		return BlockUtils.getState(pos).canBeReplaced();
 	}
 	
 	private boolean hasClickableNeighbor(BlockPos pos)
 	{
-		return isClickableNeighbor(pos.up()) || isClickableNeighbor(pos.down())
+		return isClickableNeighbor(pos.above())
+			|| isClickableNeighbor(pos.below())
 			|| isClickableNeighbor(pos.north())
 			|| isClickableNeighbor(pos.east())
 			|| isClickableNeighbor(pos.south())
@@ -384,39 +368,18 @@ public final class AnchorAuraHack extends Hack implements UpdateListener
 	private boolean isClickableNeighbor(BlockPos pos)
 	{
 		return BlockUtils.canBeClicked(pos)
-			&& !BlockUtils.getState(pos).isReplaceable();
+			&& !BlockUtils.getState(pos).canBeReplaced();
 	}
 	
 	private boolean isChargedAnchor(BlockPos pos)
 	{
-		return BlockUtils.getState(pos).getOrEmpty(RespawnAnchorBlock.CHARGES)
-			.orElse(0) > 0;
+		return BlockUtils.getState(pos)
+			.getOptionalValue(RespawnAnchorBlock.CHARGE).orElse(0) > 0;
 	}
 	
 	private boolean isSneaking()
 	{
-		return MC.player.isSneaking() || WURST.getHax().sneakHack.isEnabled();
-	}
-	
-	private enum TakeItemsFrom
-	{
-		HOTBAR("Hotbar", 9),
-		
-		INVENTORY("Inventory", 36);
-		
-		private final String name;
-		private final int maxInvSlot;
-		
-		private TakeItemsFrom(String name, int maxInvSlot)
-		{
-			this.name = name;
-			this.maxInvSlot = maxInvSlot;
-		}
-		
-		@Override
-		public String toString()
-		{
-			return name;
-		}
+		return MC.player.isShiftKeyDown()
+			|| WURST.getHax().sneakHack.isEnabled();
 	}
 }

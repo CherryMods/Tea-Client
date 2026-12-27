@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -13,24 +13,29 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Box;
-import net.minecraft.util.math.Direction;
-import net.minecraft.util.math.Vec3d;
+import com.mojang.blaze3d.vertex.PoseStack;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import net.wurstclient.Category;
 import net.wurstclient.events.RenderListener;
 import net.wurstclient.events.RightClickListener;
 import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.Hack;
 import net.wurstclient.settings.CheckboxSetting;
+import net.wurstclient.settings.FaceTargetSetting;
+import net.wurstclient.settings.FaceTargetSetting.FaceTarget;
 import net.wurstclient.settings.FileSetting;
+import net.wurstclient.settings.InteractSwingSetting;
+import net.wurstclient.settings.InteractSwingSetting.InteractSwing;
 import net.wurstclient.settings.SliderSetting;
 import net.wurstclient.settings.SliderSetting.ValueDisplay;
 import net.wurstclient.util.*;
@@ -40,8 +45,8 @@ import net.wurstclient.util.json.JsonException;
 public final class AutoBuildHack extends Hack
 	implements UpdateListener, RightClickListener, RenderListener
 {
-	private static final Box BLOCK_BOX =
-		new Box(1 / 16.0, 1 / 16.0, 1 / 16.0, 15 / 16.0, 15 / 16.0, 15 / 16.0);
+	private static final AABB BLOCK_BOX =
+		new AABB(1 / 16.0, 1 / 16.0, 1 / 16.0, 15 / 16.0, 15 / 16.0, 15 / 16.0);
 	
 	private final FileSetting templateSetting = new FileSetting("Template",
 		"Determines what to build.\n\n"
@@ -66,6 +71,12 @@ public final class AutoBuildHack extends Hack
 			+ " from whatever block you are holding.",
 		true);
 	
+	private final FaceTargetSetting faceTarget =
+		FaceTargetSetting.withoutPacketSpam(this, FaceTarget.SERVER);
+	
+	private final InteractSwingSetting interactSwing =
+		new InteractSwingSetting(this, InteractSwing.SERVER);
+	
 	private final CheckboxSetting fastPlace =
 		new CheckboxSetting("Always FastPlace",
 			"Builds as if FastPlace was enabled, even if it's not.", true);
@@ -89,6 +100,8 @@ public final class AutoBuildHack extends Hack
 		addSetting(range);
 		addSetting(checkLOS);
 		addSetting(useSavedBlocks);
+		addSetting(faceTarget);
+		addSetting(interactSwing);
 		addSetting(fastPlace);
 		addSetting(strictBuildOrder);
 	}
@@ -154,17 +167,16 @@ public final class AutoBuildHack extends Hack
 		if(status != Status.IDLE)
 			return;
 		
-		HitResult hitResult = MC.crosshairTarget;
-		if(hitResult == null || hitResult.getType() != HitResult.Type.BLOCK
-			|| !(hitResult instanceof BlockHitResult blockHitResult))
+		if(!(MC.hitResult instanceof BlockHitResult hit)
+			|| hit.getType() != HitResult.Type.BLOCK)
 			return;
 		
-		BlockPos hitResultPos = blockHitResult.getBlockPos();
-		if(!BlockUtils.canBeClicked(hitResultPos))
+		BlockPos hitPos = hit.getBlockPos();
+		if(!BlockUtils.canBeClicked(hitPos))
 			return;
 		
-		BlockPos startPos = hitResultPos.offset(blockHitResult.getSide());
-		Direction direction = MC.player.getHorizontalFacing();
+		BlockPos startPos = hitPos.relative(hit.getDirection());
+		Direction direction = MC.player.getDirection();
 		remainingBlocks = template.getBlocksToPlace(startPos, direction);
 		
 		status = Status.BUILDING;
@@ -194,33 +206,33 @@ public final class AutoBuildHack extends Hack
 	}
 	
 	@Override
-	public void onRender(MatrixStack matrixStack, float partialTicks)
+	public void onRender(PoseStack matrixStack, float partialTicks)
 	{
 		if(status != Status.BUILDING)
 			return;
 		
 		List<BlockPos> blocksToDraw = remainingBlocks.keySet().stream()
-			.filter(pos -> BlockUtils.getState(pos).isReplaceable()).limit(1024)
+			.filter(pos -> BlockUtils.getState(pos).canBeReplaced()).limit(1024)
 			.toList();
 		
 		int black = 0x80000000;
-		List<Box> outlineBoxes =
-			blocksToDraw.stream().map(pos -> BLOCK_BOX.offset(pos)).toList();
+		List<AABB> outlineBoxes =
+			blocksToDraw.stream().map(pos -> BLOCK_BOX.move(pos)).toList();
 		RenderUtils.drawOutlinedBoxes(matrixStack, outlineBoxes, black, true);
 		
 		int green = 0x2600FF00;
-		Vec3d eyesPos = RotationUtils.getEyesPos();
+		Vec3 eyesPos = MC.player.getEyePosition();
 		double rangeSq = range.getValueSq();
-		List<Box> greenBoxes = blocksToDraw.stream()
-			.filter(pos -> pos.getSquaredDistance(eyesPos) <= rangeSq)
-			.map(pos -> BLOCK_BOX.offset(pos)).toList();
+		List<AABB> greenBoxes = blocksToDraw.stream()
+			.filter(pos -> pos.distToCenterSqr(eyesPos) <= rangeSq)
+			.map(pos -> BLOCK_BOX.move(pos)).toList();
 		RenderUtils.drawSolidBoxes(matrixStack, greenBoxes, green, true);
 	}
 	
 	private void buildNormally()
 	{
 		remainingBlocks.keySet()
-			.removeIf(pos -> !BlockUtils.getState(pos).isReplaceable());
+			.removeIf(pos -> !BlockUtils.getState(pos).canBeReplaced());
 		
 		if(remainingBlocks.isEmpty())
 		{
@@ -228,7 +240,7 @@ public final class AutoBuildHack extends Hack
 			return;
 		}
 		
-		if(!fastPlace.isChecked() && MC.itemUseCooldown > 0)
+		if(!fastPlace.isChecked() && MC.rightClickDelay > 0)
 			return;
 		
 		double rangeSq = range.getValueSq();
@@ -239,6 +251,7 @@ public final class AutoBuildHack extends Hack
 			
 			BlockPlacingParams params = BlockPlacer.getBlockPlacingParams(pos);
 			if(params == null || params.distanceSq() > rangeSq
+				|| params.requiresSneaking()
 				|| checkLOS.isChecked() && !params.lineOfSight())
 				if(strictBuildOrder.isChecked())
 					return;
@@ -246,16 +259,16 @@ public final class AutoBuildHack extends Hack
 					continue;
 				
 			if(useSavedBlocks.isChecked() && item != Items.AIR
-				&& !MC.player.getMainHandStack().isOf(item))
+				&& !MC.player.getMainHandItem().is(item))
 			{
 				giveOrSelectItem(item);
 				return;
 			}
 			
-			MC.itemUseCooldown = 4;
-			RotationUtils.getNeededRotations(params.hitVec())
-				.sendPlayerLookPacket();
-			InteractionSimulator.rightClickBlock(params.toHitResult());
+			MC.rightClickDelay = 4;
+			faceTarget.face(params.hitVec());
+			InteractionSimulator.rightClickBlock(params.toHitResult(),
+				interactSwing.getSelected());
 			return;
 		}
 	}
@@ -265,11 +278,11 @@ public final class AutoBuildHack extends Hack
 		if(InventoryUtils.selectItem(item, 36, true))
 			return;
 		
-		if(!MC.player.isInCreativeMode())
+		if(!MC.player.hasInfiniteMaterials())
 			return;
 		
-		PlayerInventory inventory = MC.player.getInventory();
-		int slot = inventory.getEmptySlot();
+		Inventory inventory = MC.player.getInventory();
+		int slot = inventory.getFreeSlot();
 		if(slot < 0)
 			slot = inventory.getSelectedSlot();
 		

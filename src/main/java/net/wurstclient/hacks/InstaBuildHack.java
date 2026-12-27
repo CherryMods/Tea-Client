@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -12,14 +12,14 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.Item;
-import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.wurstclient.Category;
 import net.wurstclient.events.RightClickListener;
 import net.wurstclient.events.UpdateListener;
@@ -28,7 +28,6 @@ import net.wurstclient.settings.CheckboxSetting;
 import net.wurstclient.settings.FileSetting;
 import net.wurstclient.settings.SliderSetting;
 import net.wurstclient.settings.SliderSetting.ValueDisplay;
-import net.wurstclient.settings.SwingHandSetting.SwingHand;
 import net.wurstclient.util.AutoBuildTemplate;
 import net.wurstclient.util.BlockPlacer;
 import net.wurstclient.util.BlockPlacer.BlockPlacingParams;
@@ -125,17 +124,16 @@ public final class InstaBuildHack extends Hack
 		if(status != Status.IDLE)
 			return;
 		
-		HitResult hitResult = MC.crosshairTarget;
-		if(hitResult == null || hitResult.getType() != HitResult.Type.BLOCK
-			|| !(hitResult instanceof BlockHitResult blockHitResult))
+		if(!(MC.hitResult instanceof BlockHitResult hit)
+			|| hit.getType() != HitResult.Type.BLOCK)
 			return;
 		
-		BlockPos hitResultPos = blockHitResult.getBlockPos();
-		if(!BlockUtils.canBeClicked(hitResultPos))
+		BlockPos hitPos = hit.getBlockPos();
+		if(!BlockUtils.canBeClicked(hitPos))
 			return;
 		
-		BlockPos startPos = hitResultPos.offset(blockHitResult.getSide());
-		Direction direction = MC.player.getHorizontalFacing();
+		BlockPos startPos = hitPos.relative(hit.getDirection());
+		Direction direction = MC.player.getDirection();
 		remainingBlocks = template.getBlocksToPlace(startPos, direction);
 		
 		buildInstantly();
@@ -163,7 +161,7 @@ public final class InstaBuildHack extends Hack
 	
 	private void buildInstantly()
 	{
-		PlayerInventory inventory = MC.player.getInventory();
+		Inventory inventory = MC.player.getInventory();
 		int oldSlot = inventory.getSelectedSlot();
 		
 		for(Map.Entry<BlockPos, Item> entry : remainingBlocks.entrySet())
@@ -171,19 +169,19 @@ public final class InstaBuildHack extends Hack
 			BlockPos pos = entry.getKey();
 			Item item = entry.getValue();
 			
-			if(!BlockUtils.getState(pos).isReplaceable())
+			if(!BlockUtils.getState(pos).canBeReplaced())
 				continue;
 			
 			BlockPlacingParams params = BlockPlacer.getBlockPlacingParams(pos);
-			if(params == null || params.distanceSq() > range.getValueSq())
+			if(params == null || params.distanceSq() > range.getValueSq()
+				|| params.requiresSneaking())
 				continue;
 			
 			if(useSavedBlocks.isChecked() && item != Items.AIR
-				&& !MC.player.getMainHandStack().isOf(item))
+				&& !MC.player.getMainHandItem().is(item))
 				giveOrSelectItem(item);
 			
-			InteractionSimulator.rightClickBlock(params.toHitResult(),
-				SwingHand.OFF);
+			InteractionSimulator.rightClickBlock(params.toHitResult());
 		}
 		
 		inventory.setSelectedSlot(oldSlot);
@@ -195,12 +193,12 @@ public final class InstaBuildHack extends Hack
 		if(InventoryUtils.selectItem(item, 9))
 			return;
 		
-		if(!MC.player.isInCreativeMode())
+		if(!MC.player.hasInfiniteMaterials())
 			return;
 		
-		PlayerInventory inventory = MC.player.getInventory();
-		int slot = inventory.getEmptySlot();
-		if(!PlayerInventory.isValidHotbarIndex(slot))
+		Inventory inventory = MC.player.getInventory();
+		int slot = inventory.getFreeSlot();
+		if(!Inventory.isHotbarSlot(slot))
 			slot = inventory.getSelectedSlot();
 		
 		ItemStack stack = new ItemStack(item);

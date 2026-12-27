@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,21 +7,23 @@
  */
 package net.wurstclient.options;
 
+import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Supplier;
 
+import com.mojang.blaze3d.Blaze3D;
+
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.Drawable;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.text.Text;
-import net.minecraft.util.Colors;
-import net.minecraft.util.Util;
-import net.minecraft.util.Util.OperatingSystem;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Renderable;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.InputWithModifiers;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.CommonColors;
 import net.wurstclient.WurstClient;
 import net.wurstclient.analytics.PlausibleAnalytics;
 import net.wurstclient.commands.FriendsCmd;
@@ -37,17 +39,17 @@ public class WurstOptionsScreen extends Screen
 	
 	public WurstOptionsScreen(Screen prevScreen)
 	{
-		super(Text.literal(""));
+		super(Component.literal(""));
 		this.prevScreen = prevScreen;
 	}
 	
 	@Override
 	public void init()
 	{
-		addDrawableChild(ButtonWidget
-			.builder(Text.literal("Back"), b -> client.setScreen(prevScreen))
-			.dimensions(width / 2 - 100, height / 4 + 144 - 16, 200, 20)
-			.build());
+		addRenderableWidget(Button
+			.builder(Component.literal("Back"),
+				b -> minecraft.gui.setScreen(prevScreen))
+			.bounds(width / 2 - 100, height / 4 + 144 - 16, 200, 20).build());
 		
 		addSettingButtons();
 		addManagerButtons();
@@ -103,7 +105,7 @@ public class WurstOptionsScreen extends Screen
 		new WurstOptionsButton(-50, 24, () -> "Keybinds",
 			"Keybinds allow you to toggle any hack or command by simply"
 				+ " pressing a button.",
-			b -> client.setScreen(new KeybindManagerScreen(this)));
+			b -> minecraft.gui.setScreen(new KeybindManagerScreen(this)));
 		
 		new WurstOptionsButton(-50, 48, () -> "X-Ray Blocks",
 			"Manager for the blocks that X-Ray will show.",
@@ -112,28 +114,32 @@ public class WurstOptionsScreen extends Screen
 		new WurstOptionsButton(-50, 72, () -> "Zoom",
 			"The Zoom Manager allows you to change the zoom key and how far it"
 				+ " will zoom in.",
-			b -> client.setScreen(new ZoomManagerScreen(this)));
+			b -> minecraft.gui.setScreen(new ZoomManagerScreen(this)));
 	}
 	
 	private void addLinkButtons()
 	{
 		OperatingSystem os = Util.getOperatingSystem();
 		
-		new WurstOptionsButton(54, 72, () -> "Tea Source", "GitHub",
-			b -> os.open("https://github.com/CherryMods/Tea-Client"));
+		new WurstOptionsButton(54, 144, () -> "Tea Source",
+			"GitHub", b -> Blaze3D.openUri(
+				URI.create("https://github.com/CherryMods/Tea-Client")));
 		
 		new WurstOptionsButton(54, 24, () -> "Wurst Website",
-			"§n§lWurstClient.net",
-			b -> os.open("https://www.wurstclient.net/options-website/"));
+			"§n§lWurstClient.net", b -> Blaze3D.openUri(
+				URI.create("https://www.wurstclient.net/options-website/")));
 		
 		new WurstOptionsButton(54, 48, () -> "Wurst Wiki", "§n§lWurst.Wiki",
-			b -> os.open("https://www.wurstclient.net/options-wiki/"));
+			b -> Blaze3D.openUri(
+				URI.create("https://www.wurstclient.net/options-wiki/")));
 		
 		new WurstOptionsButton(54, 72, () -> "WurstForum", "§n§lWurstForum.net",
-			b -> os.open("https://www.wurstclient.net/options-forum/"));
+			b -> Blaze3D.openUri(
+				URI.create("https://www.wurstclient.net/options-forum/")));
 		
 		new WurstOptionsButton(54, 96, () -> "Wurst Twitter", "@Wurst_Imperium",
-			b -> os.open("https://www.wurstclient.net/options-twitter/"));
+			b -> Blaze3D.openUri(
+				URI.create("https://www.wurstclient.net/options-twitter/")));
 		
 		new WurstOptionsButton(54, 120, () -> "Donate To Wurst",
 			"§n§lWurstClient.net/donate\n"
@@ -141,51 +147,52 @@ public class WurstOptionsScreen extends Screen
 				+ " to use for everyone.\n\n"
 				+ "Every bit helps and is much appreciated! You can also get a"
 				+ " few cool perks in return.",
-			b -> os.open("https://www.wurstclient.net/options-donate/"));
+			b -> Blaze3D.openUri(
+				URI.create("https://www.wurstclient.net/options-donate/")));
 	}
 	
 	@Override
-	public void close()
+	public void onClose()
 	{
-		client.setScreen(prevScreen);
+		minecraft.gui.setScreen(prevScreen);
 	}
 	
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY,
-		float partialTicks)
+	public void extractRenderState(GuiGraphicsExtractor extractor)
 	{
-		renderTitles(context);
+		renderTitles(extractor);
 		
-		for(Drawable drawable : drawables)
-			drawable.render(context, mouseX, mouseY, partialTicks);
+		for(Renderable drawable : renderables)
+			drawable.extractRenderState(extractor);
 		
-		renderButtonTooltip(context, mouseX, mouseY);
+		renderButtonTooltip(extractor, extractor.mouseX(), extractor.mouseY());
 	}
 	
-	private void renderTitles(DrawContext context)
+	private void renderTitles(GuiGraphicsExtractor extractor)
 	{
-		TextRenderer tr = client.textRenderer;
+		Font tr = minecraft.font;
 		int middleX = width / 2;
 		int y1 = 40;
 		int y2 = height / 4 + 24 - 28;
 		
-		context.drawCenteredTextWithShadow(tr, "Wurst Options", middleX, y1,
-			Colors.WHITE);
+		extractor.centeredText(tr, "Wurst Options", middleX, y1,
+			CommonColors.WHITE);
 		
-		context.drawCenteredTextWithShadow(tr, "Settings", middleX - 104, y2,
+		extractor.centeredText(tr, "Settings", middleX - 104, y2,
 			WurstColors.VERY_LIGHT_GRAY);
-		context.drawCenteredTextWithShadow(tr, "Managers", middleX, y2,
+		extractor.centeredText(tr, "Managers", middleX, y2,
 			WurstColors.VERY_LIGHT_GRAY);
-		context.drawCenteredTextWithShadow(tr, "Links", middleX + 104, y2,
+		extractor.centeredText(tr, "Links", middleX + 104, y2,
 			WurstColors.VERY_LIGHT_GRAY);
 	}
 	
-	private void renderButtonTooltip(DrawContext context, int mouseX,
+	private void renderButtonTooltip(GuiGraphicsExtractor extractor, int mouseX,
 		int mouseY)
 	{
-		for(ClickableWidget button : Screens.getButtons(this))
+		for(AbstractWidget button : Screens.getWidgets(this))
 		{
-			if(!button.isSelected() || !(button instanceof WurstOptionsButton))
+			if(!button.isHighlighted()
+				|| !(button instanceof WurstOptionsButton))
 				continue;
 			
 			WurstOptionsButton woButton = (WurstOptionsButton)button;
@@ -193,24 +200,25 @@ public class WurstOptionsScreen extends Screen
 			if(woButton.tooltip.isEmpty())
 				continue;
 			
-			context.drawTooltip(textRenderer, woButton.tooltip, mouseX, mouseY);
+			extractor.setComponentTooltipForNextFrame(font, woButton.tooltip,
+				mouseX, mouseY);
 			break;
 		}
 	}
 	
-	private final class WurstOptionsButton extends ButtonWidget
+	private final class WurstOptionsButton extends Button
 	{
 		private final Supplier<String> messageSupplier;
-		private final List<Text> tooltip;
+		private final List<Component> tooltip;
 		
 		public WurstOptionsButton(int xOffset, int yOffset,
 			Supplier<String> messageSupplier, String tooltip,
-			PressAction pressAction)
+			OnPress pressAction)
 		{
 			super(WurstOptionsScreen.this.width / 2 + xOffset,
 				WurstOptionsScreen.this.height / 4 - 16 + yOffset, 100, 20,
-				Text.literal(messageSupplier.get()), pressAction,
-				ButtonWidget.DEFAULT_NARRATION_SUPPLIER);
+				Component.literal(messageSupplier.get()), pressAction,
+				Button.DEFAULT_NARRATION);
 			
 			this.messageSupplier = messageSupplier;
 			
@@ -220,21 +228,29 @@ public class WurstOptionsScreen extends Screen
 			{
 				String[] lines = ChatUtils.wrapText(tooltip, 200).split("\n");
 				
-				Text[] lines2 = new Text[lines.length];
+				Component[] lines2 = new Component[lines.length];
 				for(int i = 0; i < lines.length; i++)
-					lines2[i] = Text.literal(lines[i]);
+					lines2[i] = Component.literal(lines[i]);
 				
 				this.tooltip = Arrays.asList(lines2);
 			}
 			
-			addDrawableChild(this);
+			addRenderableWidget(this);
 		}
 		
 		@Override
-		public void onPress()
+		public void onPress(InputWithModifiers context)
 		{
-			super.onPress();
-			setMessage(Text.literal(messageSupplier.get()));
+			super.onPress(context);
+			setMessage(Component.literal(messageSupplier.get()));
+		}
+		
+		@Override
+		protected void extractContents(GuiGraphicsExtractor drawContext)
+		{
+			extractDefaultSprite(drawContext);
+			extractDefaultLabel(drawContext.textRendererForWidget(this,
+				GuiGraphicsExtractor.HoveredTextEffects.NONE));
 		}
 	}
 }

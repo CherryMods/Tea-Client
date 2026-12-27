@@ -1,11 +1,13 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
  * file, You can obtain one at: https://www.gnu.org/licenses/gpl-3.0.txt
  */
 package net.wurstclient.altmanager.screens;
+
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -23,33 +25,33 @@ import java.util.Optional;
 import java.util.StringJoiner;
 
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.glfw.GLFW;
 
 import com.google.gson.JsonObject;
 
 import it.unimi.dsi.fastutil.booleans.BooleanConsumer;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.Drawable;
-import net.minecraft.client.gui.Element;
-import net.minecraft.client.gui.screen.ConfirmScreen;
-import net.minecraft.client.gui.screen.NoticeScreen;
-import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.AlwaysSelectedEntryListWidget;
-import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.text.StringVisitable;
-import net.minecraft.text.Style;
-import net.minecraft.text.Text;
-import net.minecraft.util.Colors;
-import net.minecraft.util.StringHelper;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.ObjectSelectionList;
+import net.minecraft.client.gui.components.Renderable;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.AlertScreen;
+import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.Style;
+import net.minecraft.util.CommonColors;
+import net.minecraft.util.Mth;
+import net.minecraft.util.StringUtil;
 import net.minecraft.util.Util;
-import net.minecraft.util.math.MathHelper;
 import net.wurstclient.WurstClient;
 import net.wurstclient.altmanager.*;
-import net.wurstclient.mixinterface.IMinecraftClient;
+import net.wurstclient.mixinterface.IMinecraft;
 import net.wurstclient.util.MultiProcessingUtils;
 import net.wurstclient.util.json.JsonException;
 import net.wurstclient.util.json.JsonUtils;
@@ -66,18 +68,18 @@ public final class AltManagerScreen extends Screen
 	private boolean shouldAsk = true;
 	private int errorTimer;
 	
-	private ButtonWidget useButton;
-	private ButtonWidget starButton;
-	private ButtonWidget editButton;
-	private ButtonWidget deleteButton;
+	private Button useButton;
+	private Button starButton;
+	private Button editButton;
+	private Button deleteButton;
 	
-	private ButtonWidget importButton;
-	private ButtonWidget exportButton;
-	private ButtonWidget logoutButton;
+	private Button importButton;
+	private Button exportButton;
+	private Button logoutButton;
 	
 	public AltManagerScreen(Screen prevScreen, AltManager altManager)
 	{
-		super(Text.literal("Alt Manager"));
+		super(Component.literal("Alt Manager"));
 		this.prevScreen = prevScreen;
 		this.altManager = altManager;
 	}
@@ -85,118 +87,119 @@ public final class AltManagerScreen extends Screen
 	@Override
 	public void init()
 	{
-		listGui = new ListGui(client, this, altManager.getList());
-		addSelectableChild(listGui);
+		listGui = new ListGui(minecraft, this, altManager.getList());
+		addWidget(listGui);
 		
 		WurstClient wurst = WurstClient.INSTANCE;
 		
 		Exception folderException = altManager.getFolderException();
 		if(folderException != null && shouldAsk)
 		{
-			Text title = Text.literal(
+			Component title = Component.literal(
 				wurst.translate("gui.wurst.altmanager.folder_error.title"));
-			Text message = Text.literal(wurst.translate(
+			Component message = Component.literal(wurst.translate(
 				"gui.wurst.altmanager.folder_error.message", folderException));
-			Text buttonText = Text.translatable("gui.done");
+			Component buttonText = Component.translatable("gui.done");
 			
 			// This just sets shouldAsk to false and closes the message.
 			Runnable action = () -> confirmGenerate(false);
 			
-			NoticeScreen screen =
-				new NoticeScreen(action, title, message, buttonText, false);
-			client.setScreen(screen);
+			AlertScreen screen =
+				new AlertScreen(action, title, message, buttonText, false);
+			minecraft.gui.setScreen(screen);
 			
 		}else if(altManager.getList().isEmpty() && shouldAsk)
 		{
-			Text title = Text
+			Component title = Component
 				.literal(wurst.translate("gui.wurst.altmanager.empty.title"));
-			Text message = Text
+			Component message = Component
 				.literal(wurst.translate("gui.wurst.altmanager.empty.message"));
 			BooleanConsumer callback = this::confirmGenerate;
 			
 			ConfirmScreen screen = new ConfirmScreen(callback, title, message);
-			client.setScreen(screen);
+			minecraft.gui.setScreen(screen);
 		}
 		
-		addDrawableChild(useButton =
-			ButtonWidget.builder(Text.literal("Login"), b -> pressLogin())
-				.dimensions(width / 2 - 154, height - 52, 100, 20).build());
+		addRenderableWidget(useButton =
+			Button.builder(Component.literal("Login"), b -> pressLogin())
+				.bounds(width / 2 - 154, height - 52, 100, 20).build());
 		
-		addDrawableChild(ButtonWidget
-			.builder(Text.literal("Direct Login"),
-				b -> client.setScreen(new DirectLoginScreen(this)))
-			.dimensions(width / 2 - 50, height - 52, 100, 20).build());
+		addRenderableWidget(Button
+			.builder(Component.literal("Direct Login"),
+				b -> minecraft.gui.setScreen(new DirectLoginScreen(this)))
+			.bounds(width / 2 - 50, height - 52, 100, 20).build());
 		
-		addDrawableChild(ButtonWidget
-			.builder(Text.literal("Add"),
-				b -> client.setScreen(new AddAltScreen(this, altManager)))
-			.dimensions(width / 2 + 54, height - 52, 100, 20).build());
+		addRenderableWidget(Button
+			.builder(Component.literal("Add"),
+				b -> minecraft.gui
+					.setScreen(new AddAltScreen(this, altManager)))
+			.bounds(width / 2 + 54, height - 52, 100, 20).build());
 		
-		addDrawableChild(starButton =
-			ButtonWidget.builder(Text.literal("Favorite"), b -> pressFavorite())
-				.dimensions(width / 2 - 154, height - 28, 75, 20).build());
+		addRenderableWidget(starButton =
+			Button.builder(Component.literal("Favorite"), b -> pressFavorite())
+				.bounds(width / 2 - 154, height - 28, 75, 20).build());
 		
-		addDrawableChild(editButton =
-			ButtonWidget.builder(Text.literal("Edit"), b -> pressEdit())
-				.dimensions(width / 2 - 76, height - 28, 74, 20).build());
+		addRenderableWidget(editButton =
+			Button.builder(Component.literal("Edit"), b -> pressEdit())
+				.bounds(width / 2 - 76, height - 28, 74, 20).build());
 		
-		addDrawableChild(deleteButton =
-			ButtonWidget.builder(Text.literal("Delete"), b -> pressDelete())
-				.dimensions(width / 2 + 2, height - 28, 74, 20).build());
+		addRenderableWidget(deleteButton =
+			Button.builder(Component.literal("Delete"), b -> pressDelete())
+				.bounds(width / 2 + 2, height - 28, 74, 20).build());
 		
-		addDrawableChild(ButtonWidget
-			.builder(Text.literal("Cancel"), b -> client.setScreen(prevScreen))
-			.dimensions(width / 2 + 80, height - 28, 75, 20).build());
+		addRenderableWidget(Button
+			.builder(Component.literal("Cancel"),
+				b -> minecraft.gui.setScreen(prevScreen))
+			.bounds(width / 2 + 80, height - 28, 75, 20).build());
 		
-		addDrawableChild(importButton =
-			ButtonWidget.builder(Text.literal("Import"), b -> pressImportAlts())
-				.dimensions(8, 8, 50, 20).build());
+		addRenderableWidget(importButton =
+			Button.builder(Component.literal("Import"), b -> pressImportAlts())
+				.bounds(8, 8, 50, 20).build());
 		
-		addDrawableChild(exportButton =
-			ButtonWidget.builder(Text.literal("Export"), b -> pressExportAlts())
-				.dimensions(58, 8, 50, 20).build());
+		addRenderableWidget(exportButton =
+			Button.builder(Component.literal("Export"), b -> pressExportAlts())
+				.bounds(58, 8, 50, 20).build());
 		
-		addDrawableChild(logoutButton =
-			ButtonWidget.builder(Text.literal("Logout"), b -> pressLogout())
-				.dimensions(width - 50 - 8, 8, 50, 20).build());
+		addRenderableWidget(logoutButton =
+			Button.builder(Component.literal("Logout"), b -> pressLogout())
+				.bounds(width - 50 - 8, 8, 50, 20).build());
 		
 		updateAltButtons();
-		boolean windowMode = !client.options.getFullscreen().getValue();
+		boolean windowMode = !minecraft.options.fullscreen().get();
 		importButton.active = windowMode;
 		exportButton.active = windowMode;
 	}
 	
 	private void updateAltButtons()
 	{
-		boolean altSelected = listGui.getSelectedOrNull() != null;
+		boolean altSelected = listGui.getSelected() != null;
 		useButton.active = altSelected;
 		starButton.active = altSelected;
 		editButton.active = altSelected;
 		deleteButton.active = altSelected;
 		
-		logoutButton.active =
-			((IMinecraftClient)client).getWurstSession() != null;
+		logoutButton.active = ((IMinecraft)minecraft).getWurstUser() != null;
 	}
 	
 	@Override
-	public boolean keyPressed(int keyCode, int scanCode, int modifiers)
+	public boolean keyPressed(KeyEvent context)
 	{
-		if(keyCode == GLFW.GLFW_KEY_ENTER)
-			useButton.onPress();
+		if(context.key() == InputConstants.KEY_RETURN)
+			useButton.onPress(context);
 		
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		return super.keyPressed(context);
 	}
 	
 	@Override
-	public boolean mouseClicked(double mouseX, double mouseY, int button)
+	public boolean mouseClicked(MouseButtonEvent context, boolean doubleClick)
 	{
-		if(button == GLFW.GLFW_MOUSE_BUTTON_4)
+		if(context.button() == InputConstants.MOUSE_BUTTON_4)
 		{
-			close();
+			onClose();
 			return true;
 		}
 		
-		return super.mouseClicked(mouseX, mouseY, button);
+		return super.mouseClicked(context, doubleClick);
 	}
 	
 	private void pressLogin()
@@ -209,7 +212,7 @@ public final class AltManagerScreen extends Screen
 		{
 			altManager.login(alt);
 			failedLogins.remove(alt);
-			client.setScreen(prevScreen);
+			minecraft.gui.setScreen(prevScreen);
 			
 		}catch(LoginException e)
 		{
@@ -220,7 +223,7 @@ public final class AltManagerScreen extends Screen
 	
 	private void pressLogout()
 	{
-		((IMinecraftClient)client).setWurstSession(null);
+		((IMinecraft)minecraft).setWurstUser(null);
 		updateAltButtons();
 	}
 	
@@ -240,7 +243,7 @@ public final class AltManagerScreen extends Screen
 		if(alt == null)
 			return;
 		
-		client.setScreen(new EditAltScreen(this, altManager, alt));
+		minecraft.gui.setScreen(new EditAltScreen(this, altManager, alt));
 	}
 	
 	private void pressDelete()
@@ -249,15 +252,16 @@ public final class AltManagerScreen extends Screen
 		if(alt == null)
 			return;
 		
-		Text text = Text.literal("Are you sure you want to remove this alt?");
+		Component text =
+			Component.literal("Are you sure you want to remove this alt?");
 		
 		String altName = alt.getDisplayName();
-		Text message = Text.literal(
+		Component message = Component.literal(
 			"\"" + altName + "\" will be lost forever! (A long time!)");
 		
 		ConfirmScreen screen = new ConfirmScreen(this::confirmRemove, text,
-			message, Text.literal("Delete"), Text.literal("Cancel"));
-		client.setScreen(screen);
+			message, Component.literal("Delete"), Component.literal("Cancel"));
+		minecraft.gui.setScreen(screen);
 	}
 	
 	private void pressImportAlts()
@@ -296,7 +300,7 @@ public final class AltManagerScreen extends Screen
 		
 		for(String line : lines)
 		{
-			String[] data = line.split(":");
+			String[] data = line.split(":", 2);
 			
 			switch(data.length)
 			{
@@ -387,7 +391,7 @@ public final class AltManagerScreen extends Screen
 		}
 		
 		shouldAsk = false;
-		client.setScreen(this);
+		minecraft.gui.setScreen(this);
 	}
 	
 	private void confirmRemove(boolean confirmed)
@@ -399,54 +403,53 @@ public final class AltManagerScreen extends Screen
 		if(confirmed)
 			altManager.remove(alt);
 		
-		client.setScreen(this);
+		minecraft.gui.setScreen(this);
 	}
 	
 	@Override
-	public void render(DrawContext context, int mouseX, int mouseY,
-		float partialTicks)
+	public void extractRenderState(GuiGraphicsExtractor extractor)
 	{
-		listGui.render(context, mouseX, mouseY, partialTicks);
+		listGui.extractRenderState(extractor);
 		
 		// skin preview
 		Alt alt = listGui.getSelectedAlt();
 		if(alt != null)
 		{
-			AltRenderer.drawAltBack(context, alt.getName(),
+			AltRenderer.drawAltBack(extractor, alt.getName(),
 				(width / 2 - 125) / 2 - 32, height / 2 - 64 - 9, 64, 128);
-			AltRenderer.drawAltBody(context, alt.getName(),
+			AltRenderer.drawAltBody(extractor, alt.getName(),
 				width - (width / 2 - 140) / 2 - 32, height / 2 - 64 - 9, 64,
 				128);
 		}
 		
 		// title text
-		context.drawCenteredTextWithShadow(textRenderer, "Alt Manager",
-			width / 2, 4, Colors.WHITE);
-		context.drawCenteredTextWithShadow(textRenderer,
-			"Alts: " + altManager.getList().size(), width / 2, 14,
-			Colors.LIGHT_GRAY);
-		context.drawCenteredTextWithShadow(
-			textRenderer, "premium: " + altManager.getNumPremium()
-				+ ", cracked: " + altManager.getNumCracked(),
-			width / 2, 24, Colors.LIGHT_GRAY);
+		extractor.centeredText(font, "Alt Manager", width / 2, 4,
+			CommonColors.WHITE);
+		extractor.centeredText(font, "Alts: " + altManager.getList().size(),
+			width / 2, 14, CommonColors.LIGHT_GRAY);
+		extractor.centeredText(font,
+			"premium: " + altManager.getNumPremium() + ", cracked: "
+				+ altManager.getNumCracked(),
+			width / 2, 24, CommonColors.LIGHT_GRAY);
 		
 		// red flash for errors
 		if(errorTimer > 0)
 		{
 			int alpha = (int)(Math.min(1, errorTimer / 16F) * 255);
 			int color = 0xFF0000 | alpha << 24;
-			context.fill(0, 0, width, height, color);
+			extractor.fill(0, 0, width, height, color);
 			errorTimer--;
 		}
 		
-		for(Drawable drawable : drawables)
-			drawable.render(context, mouseX, mouseY, partialTicks);
+		for(Renderable drawable : renderables)
+			drawable.extractRenderState(extractor);
 		
-		renderButtonTooltip(context, mouseX, mouseY);
-		renderAltTooltip(context, mouseX, mouseY);
+		renderButtonTooltip(extractor, extractor.mouseX(), extractor.mouseY());
+		renderAltTooltip(extractor, extractor.mouseX(), extractor.mouseY());
 	}
 	
-	private void renderAltTooltip(DrawContext context, int mouseX, int mouseY)
+	private void renderAltTooltip(GuiGraphicsExtractor extractor, int mouseX,
+		int mouseY)
 	{
 		if(!listGui.isMouseOver(mouseX, mouseY))
 			return;
@@ -463,9 +466,9 @@ public final class AltManagerScreen extends Screen
 			return;
 		
 		Alt alt = hoveredEntry.alt;
-		ArrayList<Text> tooltip = new ArrayList<>();
+		ArrayList<Component> tooltip = new ArrayList<>();
 		
-		if(itemX >= 31 + textRenderer.getWidth(hoveredEntry.getBottomText()))
+		if(itemX >= 31 + font.width(hoveredEntry.getBottomText()))
 			return;
 		
 		if(alt.isCracked())
@@ -486,34 +489,36 @@ public final class AltManagerScreen extends Screen
 		if(alt.isFavorite())
 			addTooltip(tooltip, "favorite");
 		
-		context.drawTooltip(textRenderer, tooltip, mouseX, mouseY);
+		extractor.setComponentTooltipForNextFrame(font, tooltip, mouseX,
+			mouseY);
 	}
 	
-	private void renderButtonTooltip(DrawContext context, int mouseX,
+	private void renderButtonTooltip(GuiGraphicsExtractor extractor, int mouseX,
 		int mouseY)
 	{
-		for(ClickableWidget button : Screens.getButtons(this))
+		for(AbstractWidget button : Screens.getWidgets(this))
 		{
-			if(!button.isSelected())
+			if(!button.isHighlighted())
 				continue;
 			
 			if(button != importButton && button != exportButton)
 				continue;
 			
-			ArrayList<Text> tooltip = new ArrayList<>();
+			ArrayList<Component> tooltip = new ArrayList<>();
 			addTooltip(tooltip, "window");
 			
-			if(client.options.getFullscreen().getValue())
+			if(minecraft.options.fullscreen().get())
 				addTooltip(tooltip, "fullscreen");
 			else
 				addTooltip(tooltip, "window_freeze");
 			
-			context.drawTooltip(textRenderer, tooltip, mouseX, mouseY);
+			extractor.setComponentTooltipForNextFrame(font, tooltip, mouseX,
+				mouseY);
 			break;
 		}
 	}
 	
-	private void addTooltip(ArrayList<Text> tooltip, String trKey)
+	private void addTooltip(ArrayList<Component> tooltip, String trKey)
 	{
 		// translate
 		String translated = WurstClient.INSTANCE
@@ -521,24 +526,24 @@ public final class AltManagerScreen extends Screen
 		
 		// line-wrap
 		StringJoiner joiner = new StringJoiner("\n");
-		textRenderer.getTextHandler().wrapLines(translated, 200, Style.EMPTY)
-			.stream().map(StringVisitable::getString)
+		font.getSplitter().splitLines(translated, 200, Style.EMPTY).stream()
+			.map(line -> line.getString(Component.STRING_SIZE_LIMIT))
 			.forEach(s -> joiner.add(s));
 		String wrapped = joiner.toString();
 		
 		// add to tooltip
 		for(String line : wrapped.split("\n"))
-			tooltip.add(Text.literal(line));
+			tooltip.add(Component.literal(line));
 	}
 	
 	@Override
-	public void close()
+	public void onClose()
 	{
-		client.setScreen(prevScreen);
+		minecraft.gui.setScreen(prevScreen);
 	}
 	
 	private final class Entry
-		extends AlwaysSelectedEntryListWidget.Entry<AltManagerScreen.Entry>
+		extends ObjectSelectionList.Entry<AltManagerScreen.Entry>
 	{
 		private final Alt alt;
 		private long lastClickTime;
@@ -549,21 +554,21 @@ public final class AltManagerScreen extends Screen
 		}
 		
 		@Override
-		public Text getNarration()
+		public Component getNarration()
 		{
-			return Text.translatable("narrator.select", "Alt " + alt + ", "
-				+ StringHelper.stripTextFormat(getBottomText()));
+			return Component.translatable("narrator.select",
+				"Alt " + alt + ", " + StringUtil.stripColor(getBottomText()));
 		}
 		
 		@Override
-		public boolean mouseClicked(double mouseX, double mouseY,
-			int mouseButton)
+		public boolean mouseClicked(MouseButtonEvent context,
+			boolean doubleClick)
 		{
-			if(mouseButton != GLFW.GLFW_MOUSE_BUTTON_LEFT)
+			if(context.button() != InputConstants.MOUSE_BUTTON_LEFT)
 				return false;
 			
-			long timeSinceLastClick = Util.getMeasuringTimeMs() - lastClickTime;
-			lastClickTime = Util.getMeasuringTimeMs();
+			long timeSinceLastClick = Util.getMillis() - lastClickTime;
+			lastClickTime = Util.getMillis();
 			
 			if(timeSinceLastClick < 250)
 				pressLogin();
@@ -572,34 +577,36 @@ public final class AltManagerScreen extends Screen
 		}
 		
 		@Override
-		public void render(DrawContext context, int index, int y, int x,
-			int entryWidth, int entryHeight, int mouseX, int mouseY,
-			boolean hovered, float tickDelta)
+		public void extractContent(GuiGraphicsExtractor extractor,
+			boolean hovered)
 		{
+			int x = getContentX();
+			int y = getContentY();
+			
 			// green glow when logged in
-			if(client.getSession().getUsername().equals(alt.getName()))
+			if(minecraft.getUser().getName().equals(alt.getName()))
 			{
 				float opacity =
-					0.3F - Math.abs(MathHelper.sin(System.currentTimeMillis()
-						% 10000L / 10000F * (float)Math.PI * 2.0F) * 0.15F);
+					0.3F - Math.abs(Mth.sin(System.currentTimeMillis() % 10000L
+						/ 10000F * (float)Math.PI * 2.0F) * 0.15F);
 				
 				int color = 0x00FF00 | (int)(opacity * 255) << 24;
-				context.fill(x - 2, y - 2, x + 218, y + 28, color);
+				extractor.fill(x - 2, y - 2, x + 218, y + 28, color);
 			}
 			
 			// face
-			AltRenderer.drawAltFace(context, alt.getName(), x + 1, y + 1, 24,
-				24, listGui.getSelectedOrNull() == this);
+			AltRenderer.drawAltFace(extractor, alt.getName(), x + 1, y + 1, 24,
+				24, listGui.getSelected() == this);
 			
-			TextRenderer tr = client.textRenderer;
+			Font tr = minecraft.font;
 			
 			// name / email
-			context.drawText(tr, "Name: " + alt.getDisplayName(), x + 31, y + 3,
-				Colors.LIGHT_GRAY, false);
+			extractor.text(tr, "Name: " + alt.getDisplayName(), x + 31, y + 3,
+				CommonColors.LIGHT_GRAY, false);
 			
 			// status
-			context.drawText(tr, getBottomText(), x + 31, y + 15,
-				Colors.LIGHT_GRAY, false);
+			extractor.text(tr, getBottomText(), x + 31, y + 15,
+				CommonColors.LIGHT_GRAY, false);
 		}
 		
 		private String getBottomText()
@@ -619,12 +626,12 @@ public final class AltManagerScreen extends Screen
 	}
 	
 	private final class ListGui
-		extends AlwaysSelectedEntryListWidget<AltManagerScreen.Entry>
+		extends ObjectSelectionList<AltManagerScreen.Entry>
 	{
-		public ListGui(MinecraftClient minecraft, AltManagerScreen screen,
+		public ListGui(Minecraft minecraft, AltManagerScreen screen,
 			List<Alt> list)
 		{
-			super(minecraft, screen.width, screen.height - 96, 36, 30, 0);
+			super(minecraft, screen.width, screen.height - 96, 36, 30);
 			
 			list.stream().map(AltManagerScreen.Entry::new)
 				.forEach(this::addEntry);
@@ -650,7 +657,7 @@ public final class AltManagerScreen extends Screen
 		 */
 		public Alt getSelectedAlt()
 		{
-			AltManagerScreen.Entry selected = getSelectedOrNull();
+			AltManagerScreen.Entry selected = getSelected();
 			return selected != null ? selected.alt : null;
 		}
 		
@@ -660,7 +667,7 @@ public final class AltManagerScreen extends Screen
 		public AltManagerScreen.Entry getHoveredEntry(double mouseX,
 			double mouseY)
 		{
-			Optional<Element> hovered = hoveredElement(mouseX, mouseY);
+			Optional<GuiEventListener> hovered = getChildAt(mouseX, mouseY);
 			return hovered.map(e -> ((AltManagerScreen.Entry)e)).orElse(null);
 		}
 	}

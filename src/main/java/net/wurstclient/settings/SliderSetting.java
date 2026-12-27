@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -14,12 +14,11 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 
-import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.Mth;
 import net.wurstclient.WurstClient;
 import net.wurstclient.clickgui.Component;
 import net.wurstclient.clickgui.components.SliderComponent;
 import net.wurstclient.keybinds.PossibleKeybind;
-import net.wurstclient.util.MathUtils;
 import net.wurstclient.util.json.JsonUtils;
 import net.wurstclient.util.text.WText;
 
@@ -71,12 +70,12 @@ public class SliderSetting extends Setting implements SliderLock
 	public final double getValue()
 	{
 		double value = isLocked() ? lock.getValue() : this.value;
-		return MathUtils.clamp(value, usableMin, usableMax);
+		return Math.clamp(value, usableMin, usableMax);
 	}
 	
 	public final double getValueSq()
 	{
-		return MathHelper.square(getValue());
+		return Mth.square(getValue());
 	}
 	
 	public final float getValueF()
@@ -91,7 +90,7 @@ public class SliderSetting extends Setting implements SliderLock
 	
 	public final int getValueCeil()
 	{
-		return MathHelper.ceil(getValue());
+		return Mth.ceil(getValue());
 	}
 	
 	/**
@@ -121,10 +120,16 @@ public class SliderSetting extends Setting implements SliderLock
 		setValueIgnoreLock(value);
 	}
 	
+	@Override
+	public final void resetToDefault()
+	{
+		setValue(defaultValue);
+	}
+	
 	private void setValueIgnoreLock(double value)
 	{
 		value = (int)Math.round(value / increment) * increment;
-		value = MathUtils.clamp(value, usableMin, usableMax);
+		value = Math.clamp(value, usableMin, usableMax);
 		
 		this.value = value;
 		update();
@@ -171,8 +176,8 @@ public class SliderSetting extends Setting implements SliderLock
 	{
 		float f = (float)(2 * getPercentage());
 		
-		float red = MathUtils.clamp(f, 0, 1);
-		float green = MathUtils.clamp(2 - f, 0, 1);
+		float red = Math.clamp(f, 0, 1);
+		float green = Math.clamp(2 - f, 0, 1);
 		float blue = 0;
 		
 		return new float[]{red, green, blue};

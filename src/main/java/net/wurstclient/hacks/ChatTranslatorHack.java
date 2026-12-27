@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -110,7 +110,8 @@ public final class ChatTranslatorHack extends Hack
 			fromLang.getValue(), toLang.getValue());
 		
 		if(translated != null)
-			MC.inGameHud.getChatHud().addMessage(toLang.prefixText(translated));
+			MC.gui.hud.getChat()
+				.addClientSystemMessage(toLang.prefixText(translated));
 	}
 	
 	@Override
@@ -143,6 +144,6 @@ public final class ChatTranslatorHack extends Hack
 		if(translated == null)
 			translated = message;
 		
-		MC.getNetworkHandler().sendChatMessage(translated);
+		MC.getConnection().sendChat(translated);
 	}
 }

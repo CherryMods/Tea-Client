@@ -23,3 +23,6 @@ please go contribute to [the original repo](https://github.com/Wurst-Imperium/Wu
 
 To work on the project, you need to set it up the exactly the same way as Wurst.
 You can find instructions in [the README](https://github.com/Wurst-Imperium/Wurst7)!
+
+Sometimes there will be annoying merge conflicts.
+Use `git merge -s recursive -Xignore-space-at-eol` to ignore CRLF shit.

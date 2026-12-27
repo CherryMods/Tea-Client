@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,19 +7,19 @@
  */
 package net.wurstclient.hacks;
 
-import net.minecraft.block.BlockState;
-import net.minecraft.client.network.ClientPlayerInteractionManager;
-import net.minecraft.util.Hand;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
+import net.minecraft.client.multiplayer.MultiPlayerGameMode;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.events.HandleBlockBreakingListener;
 import net.wurstclient.events.UpdateListener;
 import net.wurstclient.hack.Hack;
-import net.wurstclient.mixinterface.IKeyBinding;
+import net.wurstclient.mixinterface.IKeyMapping;
+import net.wurstclient.settings.AttackSwingSetting.AttackSwing;
 import net.wurstclient.settings.CheckboxSetting;
 
 @SearchTags({"auto mine", "AutoBreak", "auto break"})
@@ -42,6 +42,7 @@ public final class AutoMineHack extends Hack
 	@Override
 	protected void onEnable()
 	{
+		WURST.getHax().autoFarmHack.setEnabled(false);
 		WURST.getHax().excavatorHack.setEnabled(false);
 		WURST.getHax().nukerHack.setEnabled(false);
 		WURST.getHax().nukerLegitHack.setEnabled(false);
@@ -58,38 +59,37 @@ public final class AutoMineHack extends Hack
 	{
 		EVENTS.remove(UpdateListener.class, this);
 		EVENTS.remove(HandleBlockBreakingListener.class, this);
-		IKeyBinding.get(MC.options.attackKey).resetPressedState();
-		MC.interactionManager.cancelBlockBreaking();
+		IKeyMapping.get(MC.options.keyAttack).resetDownState();
+		MC.gameMode.stopDestroyBlock();
 	}
 	
 	@Override
 	public void onUpdate()
 	{
-		ClientPlayerInteractionManager im = MC.interactionManager;
+		MultiPlayerGameMode im = MC.gameMode;
 		
 		// Ignore the attack cooldown because opening any screen
 		// will set it to 10k ticks.
 		
-		if(MC.player.isRiding())
+		if(MC.player.isHandsBusy())
 		{
-			im.cancelBlockBreaking();
+			im.stopDestroyBlock();
 			return;
 		}
 		
-		HitResult hitResult = MC.crosshairTarget;
-		if(hitResult == null || hitResult.getType() != HitResult.Type.BLOCK
-			|| !(hitResult instanceof BlockHitResult bHitResult))
+		if(!(MC.hitResult instanceof BlockHitResult bHitResult)
+			|| bHitResult.getType() != HitResult.Type.BLOCK)
 		{
-			im.cancelBlockBreaking();
+			im.stopDestroyBlock();
 			return;
 		}
 		
 		BlockPos pos = bHitResult.getBlockPos();
-		BlockState state = MC.world.getBlockState(pos);
-		Direction side = bHitResult.getSide();
+		BlockState state = MC.level.getBlockState(pos);
+		Direction side = bHitResult.getDirection();
 		if(state.isAir())
 		{
-			im.cancelBlockBreaking();
+			im.stopDestroyBlock();
 			return;
 		}
 		
@@ -99,14 +99,13 @@ public final class AutoMineHack extends Hack
 			// This case doesn't cancel block breaking in vanilla Minecraft.
 			return;
 		
-		if(!im.isBreakingBlock())
-			im.attackBlock(pos, side);
+		if(!im.isDestroying())
+			im.startDestroyBlock(pos, side);
 		
-		if(im.updateBlockBreakingProgress(pos, side))
+		if(im.continueDestroyBlock(pos, side))
 		{
-			MC.particleManager.addBlockBreakingParticles(pos, side);
-			MC.player.swingHand(Hand.MAIN_HAND);
-			MC.options.attackKey.setPressed(true);
+			AttackSwing.CLIENT.swing();
+			MC.options.keyAttack.setDown(true);
 		}
 	}
 	
