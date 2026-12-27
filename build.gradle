@@ -235,37 +235,37 @@ def getChangelog(String platform, String from) {
 import org.kohsuke.github.GHReleaseBuilder
 import org.kohsuke.github.GitHub
 
-tasks.register("github") {
-	dependsOn tasks.named("build")
-
-	def githubToken = providers.environmentVariable("GITHUB_TOKEN")
-	def repoId = project.mcx_repo_id
-	def ghVersion = getGhVersion()
-	def changelogImage = getChangelogImage("github.com/${repoId}/releases/tag/${ghVersion}")
-	def jarFile = tasks.named("jar", Jar).flatMap { it.archiveFile }
-	def sourcesJarFile = tasks.named("sourcesJar", Jar).flatMap { it.archiveFile }
-	inputs.files(jarFile, sourcesJarFile)
-
-	onlyIf {
-		!githubToken.getOrElse("").isEmpty()
-	}
-	
-	doLast {
-		def github = GitHub.connectUsingOAuth(githubToken.get())
-		def repository = github.getRepository(repoId)
-		
-		def ghRelease = repository.getReleaseByTagName(ghVersion as String)
-		if(ghRelease == null) {
-			def releaseBuilder = new GHReleaseBuilder(repository, ghVersion as String)
-			releaseBuilder.body(changelogImage)
-			releaseBuilder.prerelease(ghVersion.contains("pre"))
-			ghRelease = releaseBuilder.create()
-		}
-		
-		ghRelease.uploadAsset(jarFile.get().asFile, "application/java-archive")
-		ghRelease.uploadAsset(sourcesJarFile.get().asFile, "application/java-archive")
-	}
-}
+// tasks.register("github") {
+// 	dependsOn tasks.named("build")
+//
+// 	def githubToken = providers.environmentVariable("GITHUB_TOKEN")
+// 	def repoId = project.mcx_repo_id
+// 	def ghVersion = getGhVersion()
+// 	def changelogImage = getChangelogImage("github.com/${repoId}/releases/tag/${ghVersion}")
+// 	def jarFile = tasks.named("jar", Jar).flatMap { it.archiveFile }
+// 	def sourcesJarFile = tasks.named("sourcesJar", Jar).flatMap { it.archiveFile }
+// 	inputs.files(jarFile, sourcesJarFile)
+//
+// 	onlyIf {
+// 		!githubToken.getOrElse("").isEmpty()
+// 	}
+// 	
+// 	doLast {
+// 		def github = GitHub.connectUsingOAuth(githubToken.get())
+// 		def repository = github.getRepository(repoId)
+// 		
+// 		def ghRelease = repository.getReleaseByTagName(ghVersion as String)
+// 		if(ghRelease == null) {
+// 			def releaseBuilder = new GHReleaseBuilder(repository, ghVersion as String)
+// 			releaseBuilder.body(changelogImage)
+// 			releaseBuilder.prerelease(ghVersion.contains("pre"))
+// 			ghRelease = releaseBuilder.create()
+// 		}
+// 		
+// 		ghRelease.uploadAsset(jarFile.get().asFile, "application/java-archive")
+// 		ghRelease.uploadAsset(sourcesJarFile.get().asFile, "application/java-archive")
+// 	}
+// }
 
 import org.kohsuke.github.GHIssueState
 import org.kohsuke.github.GHMilestoneState
