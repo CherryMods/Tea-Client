@@ -119,8 +119,6 @@ public class WurstOptionsScreen extends Screen
 	
 	private void addLinkButtons()
 	{
-		OperatingSystem os = Util.getOperatingSystem();
-		
 		new WurstOptionsButton(54, 144, () -> "Tea Source",
 			"GitHub", b -> Blaze3D.openUri(
 				URI.create("https://github.com/CherryMods/Tea-Client")));

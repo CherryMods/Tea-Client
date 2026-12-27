@@ -9,6 +9,7 @@ package net.wurstclient.commands;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.blaze3d.Blaze3D;
 
 import net.minecraft.util.Util;
 import net.wurstclient.command.CmdException;
@@ -20,60 +21,49 @@ import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.URL;
 
-public final class NameMCCmd extends Command
-{
-	private static final String mojangAPI =
-		"https://api.mojang.com/users/profiles/minecraft/";
-	
-	public NameMCCmd()
-	{
+public final class NameMCCmd extends Command {
+	private static final String mojangAPI = "https://api.mojang.com/users/profiles/minecraft/";
+
+	public NameMCCmd() {
 		super("namemc", "Quickly opens a user's NameMC profile.",
-			".namemc <username>");
+				".namemc <username>");
 	}
-	
+
 	@Override
-	public void call(String[] args) throws CmdException
-	{
+	public void call(String[] args) throws CmdException {
 		// must have 1 or more arguments
-		if(args.length < 1)
+		if (args.length < 1)
 			throw new CmdSyntaxError();
-		
+
 		// look up each target individually
-		for(String target : args)
-		{
+		for (String target : args) {
 			lookup(target);
 		}
 	}
-	
-	private void lookup(String target)
-	{
-		try
-		{
+
+	private void lookup(String target) {
+		try {
 			// try getting the uuid just to make sure the user exists
 			fetchUUIDFromMojang(target);
-			
+
 			ChatUtils
-				.message("Opening profile `" + target + "` in the browser...");
-			Util.getOperatingSystem().open("https://namemc.com/" + target);
-		}catch(Exception e)
-		{
+					.message("Opening profile `" + target + "` in the browser...");
+			Blaze3D.openUri(URI.create("https://namemc.com/" + target));
+		} catch (Exception e) {
 			ChatUtils.error("Failed to fetch profile `" + target + "`");
 		}
 	}
-	
-	private String fetchUUIDFromMojang(String name) throws Exception
-	{
+
+	private String fetchUUIDFromMojang(String name) throws Exception {
 		URL url = URI.create(mojangAPI + name).toURL();
-		
-		JsonObject obj =
-			JsonParser.parseReader(new InputStreamReader(url.openStream()))
+
+		JsonObject obj = JsonParser.parseReader(new InputStreamReader(url.openStream()))
 				.getAsJsonObject();
-		
-		if(obj.has("id"))
-		{
+
+		if (obj.has("id")) {
 			return obj.get("id").getAsString();
 		}
-		
+
 		return null;
 	}
 }
