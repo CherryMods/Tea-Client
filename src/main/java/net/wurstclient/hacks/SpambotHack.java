@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2014-2025 Wurst-Imperium and contributors.
+ * Copyright (c) 2014-2026 Wurst-Imperium and contributors.
  *
  * This source code is subject to the terms of the GNU General Public
  * License, version 3. If a copy of the GPL was not distributed with this
@@ -7,6 +7,7 @@
  */
 package net.wurstclient.hacks;
 
+import net.minecraft.client.multiplayer.PlayerInfo;
 import net.wurstclient.Category;
 import net.wurstclient.SearchTags;
 import net.wurstclient.events.UpdateListener;
@@ -18,8 +19,6 @@ import net.wurstclient.util.ChatUtils;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.time.LocalDateTime;
-
-import net.minecraft.client.network.PlayerListEntry;
 
 @SearchTags({"spambot", "chat spam", "chatspam", "spammer", "flooder"})
 public final class SpambotHack extends Hack implements UpdateListener
@@ -79,7 +78,7 @@ public final class SpambotHack extends Hack implements UpdateListener
 		}else
 		{
 			// Otherwise, send to chat
-			MC.getNetworkHandler().sendChatMessage(message);
+			MC.getConnection().sendChat(message);
 		}
 	}
 	
@@ -107,9 +106,9 @@ public final class SpambotHack extends Hack implements UpdateListener
 	private String getRandomPlayer()
 	{
 		final ArrayList<String> players = new ArrayList<>();
-		for(PlayerListEntry info : MC.player.networkHandler.getPlayerList())
+		for(PlayerInfo info : MC.player.connection.getOnlinePlayers())
 		{
-			String name = info.getProfile().getName();
+			String name = info.getProfile().name();
 			
 			players.add(name);
 		}

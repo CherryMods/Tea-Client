@@ -120,12 +120,15 @@ public abstract class SkinManagerMixin
 					}
 					
 					// convert name to offline UUID
-					String offlineUUID = "" + UUIDUtil.createOfflinePlayerUUID(name);
+					String offlineUUID =
+						"" + UUIDUtil.createOfflinePlayerUUID(name);
 					capes.put(offlineUUID, capeURL);
 				}
 				
-			} catch(Exception e) {
-				System.err.println("[Wurst] Failed to load capes from +" + src + "!");
+			}catch(Exception e)
+			{
+				System.err
+					.println("[Wurst] Failed to load capes from +" + src + "!");
 				e.printStackTrace();
 			}
 		}
